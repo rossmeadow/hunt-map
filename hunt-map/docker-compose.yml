@@ -1,0 +1,23 @@
+services:
+  hunt-map:
+    build:
+      context: .
+      pull: true            # always fetch the newest patched base image when building
+    image: huntsville-hunt-map:latest
+    container_name: hunt-map
+    ports:
+      - "8080:8080"
+    volumes:
+      # Live-serve the site folder: replace files in ./site and refresh the browser.
+      # No rebuild needed for changes to index.html or anything else in site/.
+      - ./site:/usr/share/nginx/html:ro
+    # Hardening: read-only filesystem, no extra Linux capabilities, no privilege escalation
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
