@@ -5,6 +5,7 @@
 <style>
 :root{--wood:#1f3a2b;--blaze:#e8622a;--ink:#18201a}
 *{box-sizing:border-box}
+[hidden]{display:none!important} /* inline display styles must not reveal hidden notes */
 html,body{margin:0;height:100%;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink)}
 #map{position:absolute;inset:0}
 .panel{position:absolute;z-index:1000;top:10px;left:10px;width:300px;max-height:calc(100% - 20px);overflow:auto;background:#fff;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,.3)}
@@ -90,6 +91,7 @@ dialog#logdlg::backdrop{background:rgba(0,0,0,.45)}
 <button class="lbtn" id="mig-save" style="margin:0">Save</button></div>
 <p class="note">Enter the newest "Total ducks" from Wheeler NWR's survey (fws.gov/refuge/wheeler → Recent Waterfowl Survey Results). It's posted about every two weeks.</p></details>
 <label class="row"><input type="checkbox" id="hasboat" checked>I have a boat</label>
+<label class="wt" style="grid-template-columns:auto 1fr;margin:2px 0 6px">This fall's acorn crop<select id="crop" aria-label="This fall's acorn crop"><option value="poor">Poor</option><option value="below">Below average</option><option value="avg" selected>Average / not sure</option><option value="good">Good</option><option value="bumper">Bumper</option></select></label>
 <label class="row"><input type="checkbox" id="colormap" checked>Color the map by score</label>
 <details><summary>Weights for this game</summary><div id="wts"></div><button class="btn" id="wreset" style="background:#666">Reset weights</button></details>
 <button class="lbtn" id="addspot" style="width:100%;margin:2px 0 6px">+ Add a spot (or right-click / long-press the map)</button>
@@ -145,6 +147,9 @@ dialog#logdlg::backdrop{background:rgba(0,0,0,.45)}
 <label class="row"><input type="checkbox" id="l-off" checked><span class="sw" style="border:2px dashed #1b5e20;background:none"></span>Official WMA boundaries (red = refuge)</label>
 <label class="row"><input type="checkbox" id="l-par" checked><span class="sw" style="border:2px solid #ffd400"></span>Private lot lines (zoom in)</label>
 <label class="row"><input type="checkbox" id="l-spot" checked><span class="sw" style="background:var(--blaze);border-radius:50%"></span>Hunt-plan spots</label>
+<h2>Deer food</h2>
+<label class="row"><input type="checkbox" id="l-oak"><span class="sw" style="background:linear-gradient(90deg,#ffc107 34%,#ff8a65 34% 67%,#ba68c8 67%)"></span>Acorn-bearing oak forest</label>
+<div class="note" id="oakkey" hidden style="margin:0 0 4px 26px;display:grid;gap:3px"><span><span class="sw" style="background:#ffc107;vertical-align:middle"></span> Oak-dominated upland: most acorns</span><span><span class="sw" style="background:#ff8a65;vertical-align:middle"></span> Mixed oak with pine or sweetgum</span><span><span class="sw" style="background:#ba68c8;vertical-align:middle"></span> Bottomland hardwoods: water, willow and cherrybark oaks</span><span>Forest stands from the LANDFIRE 2025 vegetation map (30 m), not single trees. Tap a colored area for its forest type. Acorn crops change a lot from year to year, so scout for drops.</span></div>
 <h2>Wood ducks</h2>
 <label class="row"><input type="checkbox" id="l-duck"><span class="sw" style="background:#00897b;border-radius:50%"></span>Public wood duck spots</label>
 <label class="row"><input type="checkbox" id="l-7mi"><span class="sw" style="background:#2e7d32;border:2px solid #0b2e5a"></span>Seven Mile Island: 1448 jon boat plan</label>
@@ -155,6 +160,8 @@ dialog#logdlg::backdrop{background:rgba(0,0,0,.45)}
 <label class="row"><input type="checkbox" id="l-nwi"><span class="sw" style="background:#7cb342"></span>Wooded wetlands (zoom in)</label>
 <h2>Lake Guntersville</h2>
 <label class="row"><input type="checkbox" id="l-shal"><span class="sw" style="background:linear-gradient(90deg,#1de9b6 50%,#ffd54f 50%)"></span>Shallows: 8 ft or less (zoom in)</label>
+<label class="row"><input type="checkbox" id="l-depth"><span class="sw" style="background:linear-gradient(90deg,#80deea 50%,#0d47a1 50%)"></span>Charted depth: 9 ft line (Army Corps)</label>
+<p class="note" id="depthinfo" hidden><b style="color:#0d47a1">Dark blue</b>: 9 ft or deeper, mostly the old river channel. <b style="color:#4dd0e1">Light blue</b>: charted water under 9 ft. Unshaded creek arms weren't charted. From the Army Corps' Tennessee River navigation charts (2007 surveys), which mark only this one depth line. Depths are at the chart's pool level, and the lake drops about 2 ft in winter. It's not a fishing contour map: use a depth-chart app for that, and go slow off the channel.</p>
 <label class="row"><input type="checkbox" id="l-gspot"><span class="sw" style="background:#ff4081;transform:rotate(45deg);width:11px;height:11px"></span>Probable duck spots</label>
 <p class="note" id="gstat" hidden></p>
 <p class="note" id="ginfo" hidden><b>Teal fill</b>: submerged weed beds (hydrilla, milfoil, pondweed): food for gadwall, wigeon and divers. <b>Gold fill</b>: emergent marsh and exposed flats: cover and loafing. <b>Light blue</b>: other shallow water. Deeper water isn't shaded. Shallow means the National Wetlands Inventory's "littoral" class: 8 ft deep or less at low water. For full depth contours, check a depth-chart app such as Navionics or i-Boating.</p>
@@ -195,10 +202,11 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const status=t=>document.getElementById("status").textContent=t||"";
 
 /* Public land from PAD-US (USGS) */
+const PAD_FIELDS=["OBJECTID","Unit_Nm","Loc_Nm","Mang_Name","Own_Type","Pub_Access","GIS_Acres"];
 const ACC={OA:"Open access",RA:"Restricted access",XA:"Closed",UK:"Unknown"};
 const pub=L.esri.featureLayer({
  url:"https://services.arcgis.com/v01gqwM5QqNysAAi/ArcGIS/rest/services/Fee_Manager/FeatureServer/0",
- where:"State_Nm='AL' OR State_Nm='TN'",
+ where:"State_Nm='AL' OR State_Nm='TN'",fields:PAD_FIELDS,
  simplifyFactor:.4,precision:6,minZoom:8,
  style:f=>{const o=f.properties.Own_Type,m=f.properties.Mang_Name;
   if(/redstone/i.test(f.properties.Unit_Nm||""))return {stroke:false,fill:false}; // drawn by the no-hunting layer below
@@ -218,7 +226,7 @@ const RS_POP=`<b>Redstone Arsenal - No Hunting</b>A restricted U.S. Army install
 const rsLabel=L.marker([34.645,-86.655],{interactive:false,keyboard:false,icon:L.divIcon({className:"",iconSize:[190,36],iconAnchor:[95,18],
  html:`<div style="width:190px;text-align:center;font:800 13px/1.15 system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #7f0000,0 0 6px #7f0000,0 1px 2px #000">Redstone Arsenal<br>No Hunting</div>`})}).addTo(map);
 const rs=L.esri.featureLayer({url:"https://services.arcgis.com/v01gqwM5QqNysAAi/ArcGIS/rest/services/Fee_Manager/FeatureServer/0",
- where:"Unit_Nm LIKE '%Redstone%'",pane:"nohunt",simplifyFactor:.3,precision:6,
+ where:"Unit_Nm LIKE '%Redstone%'",fields:["OBJECTID","Unit_Nm"],pane:"nohunt",simplifyFactor:.3,precision:6,
  style:()=>({color:"#d50000",weight:3,opacity:1,fillColor:"#ff1744",fillOpacity:.38})}).addTo(map);
 rs.bindPopup(()=>RS_POP);
 rs.once("load",()=>{let best=null,a=0;rs.eachFeature(l=>{const b=l.getBounds(),ar=(b.getNorth()-b.getSouth())*(b.getEast()-b.getWest());if(ar>a){a=ar;best=l}});
@@ -255,14 +263,14 @@ par.addTo(map);
 /* Hunt-plan spots */
 const SPOTS=[
 ["Wheeler NWR (Visitor Center)",34.5480,-86.9505,"Bow through Feb 10. Flintlock, bucks only, Jan 4–16. Mon–Sat. Refuge permit required."],
-["Skyline WMA (check station)",34.8641,-86.1019,"Bow through Feb 10. Gun buck hunts Dec 17–20, 24–27, Dec 31–Jan 3, Jan 7–10, 21–24."],
+["Skyline WMA (check station)",34.8641,-86.1019,"Bow through Feb 10. Gun buck hunts Dec 10–13, 17–20, 24–27, Dec 31–Jan 3, Jan 7–10, 21–24."],
 ["Coon Gulf Tract",34.7642,-85.8289,"Bow through Feb 10. Gun, either sex, Jan 14–17 and Jan 28–31."],
 ["Crow Creek / Mud Creek (check station)",34.8389,-85.8320,"Archery Jan 2–10."],
 ["Little River WMA",34.4133,-85.6131,"Gun buck hunts Dec 10–13, Dec 24–27, Jan 7–10. Primitive weapons Dec 14–18 (1 deer a day, buck restrictions apply)."],
-["Lauderdale WMA (check station)",34.9155,-88.0586,"Gun either sex Dec 24–27. Zone A Dec 31–Jan 3. Zone B Dec 17–20 and Jan 7–10."],
-["Freedom Hills WMA (check station)",34.6350,-87.9977,"Gun either sex Dec 24–27 and Jan 21–24, plus January zone hunts."],
+["Lauderdale WMA (check station)",34.9155,-88.0586,"Gun either sex Dec 10–13 and Dec 24–27. Zone A Dec 31–Jan 3. Zone B Dec 17–20 and Jan 7–10."],
+["Freedom Hills WMA (check station)",34.6350,-87.9977,"Gun either sex Dec 10–13, Dec 24–27 and Jan 21–24, plus January zone hunts."],
 ["Riverton CHA (check station)",34.8536,-88.0829,"Gun Dec 12–20, Jan 9–17, Jan 23–31, plus Wednesdays and Saturdays."],
-["Black Warrior WMA (check station)",34.3323,-87.3529,"Gun buck hunts Dec 17–20 (Zone B). Bow through Jan 27."],
+["Black Warrior WMA (check station)",34.3323,-87.3529,"Gun buck hunts Dec 10–13 (Zone A) and Dec 17–20 (Zone B). Bow through Jan 27."],
 ];
 const INFO={};
 const spots=L.layerGroup(SPOTS.map(([n,a,b,t])=>INFO[n]=L.circleMarker([a,b],{radius:8,color:"#fff",weight:2,fillColor:"#e8622a",fillOpacity:1}).bindPopup(`<b>${esc(n)}</b>${esc(t)}<p class="note"><a href="https://forecast.weather.gov/MapClick.php?lat=${a}&lon=${b}" target="_blank" rel="noopener">NWS forecast here</a></p>`))).addTo(map);
@@ -278,11 +286,13 @@ const DUCKS=[
 [7,"TVA: Guntersville Lake from B.B. Comer Bridge ramp (Scottsboro)",34.6328,-85.9719,true,false,"Marker is the state boat ramp. TVA water and undeveloped shoreline under state rules, unless posted. Run back into the timbered creek arms and look for duckweed and standing dead timber. Stay well clear of the North Sauty Refuge."],
 [8,"TVA: Guntersville Lake from Town Creek ramp (Guntersville)",34.4070,-86.1807,true,false,"Marker is the state boat ramp. Backwater pockets along TVA shoreline. Woodies will trade between beaver ponds up the creeks and the lake at dawn."]
 ];
+// A spot can have a marker in both the all-spots and boat-only layers: keep each so both move together
+const keepDuck=(n,m)=>((INFO["d:"+n]=INFO["d:"+n]||[]).push(m),m);
 const mkDuck=([r,n,a,b,boat,closed,t])=>closed
  ?L.circle([a,b],{radius:2500,color:"#c62828",weight:2,dashArray:"4 4",fillColor:"#888",fillOpacity:.35}).bindPopup(`<b>${esc(n)}</b>${esc(t)}`)
- :INFO["d:"+n]=L.circleMarker([a,b],{radius:10,color:boat?"#0b2e5a":"#fff",weight:boat?4:2,fillColor:"#00897b",fillOpacity:1})
+ :keepDuck(n,L.circleMarker([a,b],{radius:10,color:boat?"#0b2e5a":"#fff",weight:boat?4:2,fillColor:"#00897b",fillOpacity:1})
   .bindTooltip(String(r),{permanent:true,direction:"center",className:"rank"})
-  .bindPopup(`<b>#${r} ${esc(n)}</b>${boat?"<i>Boat access only</i><br>":""}${esc(t)}<p class="note"><a href="https://forecast.weather.gov/MapClick.php?lat=${a}&lon=${b}" target="_blank" rel="noopener">NWS forecast here</a></p>`);
+  .bindPopup(`<b>#${r} ${esc(n)}</b>${boat?"<i>Boat access only</i><br>":""}${esc(t)}<p class="note"><a href="https://forecast.weather.gov/MapClick.php?lat=${a}&lon=${b}" target="_blank" rel="noopener">NWS forecast here</a></p>`));
 const duckAll=L.layerGroup(DUCKS.map(mkDuck));
 const duckBoat=L.layerGroup(DUCKS.filter(d=>d[4]).map(mkDuck));
 const nwi=L.esri.dynamicMapLayer({url:"https://fwspublicservices.wim.usgs.gov/wetlandsmapservice/rest/services/Wetlands/MapServer",layers:[0],
@@ -301,6 +311,9 @@ document.getElementById("l-nwi").addEventListener("change",e=>{e.target.checked?
 
 /* ===== Lake Guntersville shallows (NWI lacustrine littoral = 8 ft or less) ===== */
 const NWI_URL="https://fwspublicservices.wim.usgs.gov/wetlandsmapservice/rest/services/Wetlands/MapServer";
+// The NWI server's firewall blocks any filter containing OR (it reads it as SQL injection), so never send one:
+// queries take a list of conditions, run one request per condition and merge the results
+const nwiEach=(wheres,run)=>Promise.all([].concat(wheres).map(run)).then(r=>({type:"FeatureCollection",features:r.flatMap(fc=>fc.features)}));
 const GBOX=L.latLngBounds([34.30,-86.45],[34.98,-85.62]);
 const fillL=(id,where,rgba,line)=>({id,source:{type:"mapLayer",mapLayerId:0},definitionExpression:where,
  drawingInfo:{renderer:{type:"simple",symbol:{type:"esriSFS",style:"esriSFSSolid",color:rgba,outline:{type:"esriSLS",style:"esriSLSSolid",color:line,width:.8}}}}});
@@ -308,10 +321,24 @@ const shal=L.esri.dynamicMapLayer({url:NWI_URL,minZoom:11,opacity:.85,useCors:fa
  dynamicLayers:[
   fillL(201,"ATTRIBUTE LIKE 'L2%' AND ATTRIBUTE NOT LIKE 'L2AB%' AND ATTRIBUTE NOT LIKE 'L2EM%' AND ATTRIBUTE NOT LIKE 'L2US%'",[129,212,250,110],[79,195,247,200]),
   fillL(202,"ATTRIBUTE LIKE 'L2AB%'",[29,233,182,150],[0,150,110,255]),
-  fillL(203,"ATTRIBUTE LIKE 'L2EM%' OR ATTRIBUTE LIKE 'L2US%'",[255,213,79,150],[200,150,0,255])]});
+  fillL(203,"ATTRIBUTE LIKE 'L2EM%'",[255,213,79,150],[200,150,0,255]),
+  fillL(204,"ATTRIBUTE LIKE 'L2US%'",[255,213,79,150],[200,150,0,255])]});
 const SHALN={L2AB:"Submerged weed bed (8 ft or less)",L2EM:"Emergent marsh",L2US:"Exposed flat or shallow shore",L2UB:"Open shallow water (8 ft or less)",L2RS:"Shallow rocky shore",L1UB:"Deep open water (over 8 ft)"};
 shal.bindPopup((err,fc)=>{if(err||!fc||!fc.features.length)return false;const p=fc.features[0].properties,c=String(p.ATTRIBUTE||"");
  return `<b>${esc(SHALN[c.slice(0,4)]||p.WETLAND_TYPE)}</b>Code ${esc(c)}${p.ACRES?` · ${(+p.ACRES).toFixed(1)} acres`:""}<p class="note">${c.startsWith("L2")?"Shallow water. Depth varies with lake level, so check TVA's Guntersville level before running a boat in.":"Not shallow."}</p>`});
+
+/* Charted depth: USACE Inland ENC depth areas. On Guntersville the only charted contour is 2.74 m (9 ft),
+   so the layer splits charted water into under 9 ft and 9 ft or deeper. */
+const IENC="https://services7.arcgis.com/n1YM8pTrFmm7L4hs/ArcGIS/rest/services/USACE_IENC_Master_Service/FeatureServer";
+const deepOf=p=>+p.Depth_Area_Value_1>=2.7;
+const depth=L.esri.featureLayer({url:IENC+"/96",fields:["OBJECTID","Depth_Area_Value_1","Depth_Area_Value_2","Source_Date"],minZoom:9,simplifyFactor:.4,precision:6,
+ style:f=>deepOf(f.properties)?{color:"#0d47a1",weight:1,opacity:.8,fillColor:"#0d47a1",fillOpacity:.38}:{color:"#4dd0e1",weight:1,opacity:.7,fillColor:"#80deea",fillOpacity:.22}});
+const mft=m=>Math.round(+m*3.28084);
+depth.bindPopup(l=>{const p=l.feature.properties,deep=deepOf(p),y=String(p.Source_Date||"").slice(0,4);
+ return `<b>${deep?"9 ft or deeper":"Under 9 ft"}</b>Charted depth ${deep?`${mft(p.Depth_Area_Value_1)} ft or more`:`0–${mft(p.Depth_Area_Value_2)} ft`} at the chart's pool level${y?` (Army Corps navigation chart, ${esc(y)} survey)`:""}.<p class="note">${deep?"Main-channel water: barge traffic and the roughest waves when it blows.":"Shallow enough to hold weed beds and stumps. Watch for them, and check TVA's lake level before running in."} This chart marks only the 9 ft line.</p>`});
+depth.on("requesterror",()=>status("The depth chart didn't load. Check your connection."));
+document.getElementById("l-depth").addEventListener("change",e=>{const on=e.target.checked;on?depth.addTo(map):map.removeLayer(depth);
+ document.getElementById("depthinfo").hidden=!on;if(on&&(map.getZoom()<10||!map.getBounds().intersects(GBOX)))map.fitBounds(GBOX)});
 
 /* Probable duck spots: shallow weed beds and marsh, scored by size, nearby timber and refuges */
 
@@ -319,13 +346,20 @@ const gspots=L.layerGroup();let gLoaded=false;
 const mPer=(a,b)=>{const dy=(a[0]-b[0])*111320,dx=(a[1]-b[1])*111320*Math.cos(a[0]*Math.PI/180);return Math.hypot(dx,dy)};
 const ringCentroid=g=>{const rings=g.type==="Polygon"?[g.coordinates[0]]:g.coordinates.map(p=>p[0]);let x=0,y=0,n=0;rings.forEach(r=>r.forEach(([lo,la])=>{x+=lo;y+=la;n++}));return [y/n,x/n]};
 const verts=g=>{const out=[],rings=g.type==="Polygon"?g.coordinates:g.coordinates.flat();rings.forEach(r=>r.forEach((c,i)=>{if(i%3===0)out.push([c[1],c[0]])}));return out};
-function nwiQuery(where){return new Promise((res,rej)=>L.esri.query({url:NWI_URL+"/0"}).within(GBOX).where(where).fields(["ATTRIBUTE","ACRES"]).simplify(map,.35).run((e,fc)=>e?rej(e):res(fc)))}
+// The server also returns nothing (only a "too much data" flag) when one request covers the whole lake,
+// so Guntersville is asked for in 3×3 tiles; shapes that cross a tile edge come back twice and are kept once
+const GTILES=(()=>{const k=3,s=GBOX.getSouth(),w=GBOX.getWest(),dy=(GBOX.getNorth()-s)/k,dx=(GBOX.getEast()-w)/k,t=[];
+ for(let i=0;i<k;i++)for(let j=0;j<k;j++)t.push(L.latLngBounds([s+dy*j,w+dx*i],[s+dy*(j+1),w+dx*(i+1)]));return t})();
+const nwiTile=(b,w)=>new Promise((res,rej)=>L.esri.query({url:NWI_URL+"/0"}).intersects(b).where(w).fields(["OBJECTID","ATTRIBUTE","ACRES"]).simplify(map,.35)
+ .run((e,fc,raw)=>e?rej(e):raw&&raw.exceededTransferLimit?rej(new Error("NWI result cut off")):res(fc)));
+function nwiQuery(wheres){return nwiEach(wheres,w=>Promise.all(GTILES.map(b=>nwiTile(b,w))).then(r=>{const seen=new Set(),features=[];
+ r.forEach(fc=>fc.features.forEach(f=>{const id=f.id??f.properties.OBJECTID;if(!seen.has(id)){seen.add(id);features.push(f)}}));return {type:"FeatureCollection",features}}))}
 async function loadGSpots(){
  const st=document.getElementById("gstat");st.hidden=false;st.textContent="Finding shallow weed beds and marsh on Guntersville…";
  try{
   const REFPOLY=(await adcnrQuery("Name IN ('North Sauty Refuge','Crow Creek Refuge')")).features;
   if(REFPOLY.length<2)throw new Error("refuge boundaries missing");
-  const [veg,timber]=await Promise.all([nwiQuery("ATTRIBUTE LIKE 'L2AB%' OR ATTRIBUTE LIKE 'L2EM%'"),nwiQuery("ATTRIBUTE LIKE 'PFO%' OR ATTRIBUTE LIKE 'PSS%'")]);
+  const [veg,timber]=await Promise.all([nwiQuery(["ATTRIBUTE LIKE 'L2AB%'","ATTRIBUTE LIKE 'L2EM%'"]),nwiQuery(["ATTRIBUTE LIKE 'PFO%'","ATTRIBUTE LIKE 'PSS%'"])]);
   const G={},cell=.004,key=(la,lo)=>Math.floor(la/cell)+","+Math.floor(lo/cell);
   timber.features.forEach(f=>verts(f.geometry).forEach(v=>{(G[key(v[0],v[1])]=G[key(v[0],v[1])]||[]).push(v)}));
   const nearTimber=c=>{let best=1e9;const a=Math.floor(c[0]/cell),b=Math.floor(c[1]/cell);for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)(G[(a+i)+","+(b+j)]||[]).forEach(v=>{const d=mPer(c,v);if(d<best)best=d});return best};
@@ -374,7 +408,7 @@ document.getElementById("gps").addEventListener("click",()=>{
    Boundaries: ADCNR WMA layer (Seven Mile Island WMA, Key Cave NWR).
    Habitat: USFWS National Wetlands Inventory, clipped to the WMA by interior point and excluding Key Cave. */
 const sevenGrp=L.layerGroup();let sevenLoaded=false;
-function nwiIn(bounds,where){return new Promise((res,rej)=>L.esri.query({url:NWI_URL+"/0"}).intersects(bounds).where(where).fields(["ATTRIBUTE","ACRES"]).simplify(map,.25).run((e,fc)=>e?rej(e):res(fc)))}
+function nwiIn(bounds,wheres){return nwiEach(wheres,w=>new Promise((res,rej)=>L.esri.query({url:NWI_URL+"/0"}).intersects(bounds).where(w).fields(["ATTRIBUTE","ACRES"]).simplify(map,.25).run((e,fc)=>e?rej(e):res(fc))))}
 async function loadSeven(){
  const key=document.getElementById("sevenkey");key.hidden=false;key.textContent="Loading official boundaries and wetland data…";
  try{
@@ -383,8 +417,8 @@ async function loadSeven(){
   if(!wma||!kc)throw new Error("boundary missing");
   const wl=L.geoJSON(wma),bounds=wl.getBounds();
   const [timber,flats,open]=await Promise.all([
-   nwiIn(bounds,"ATTRIBUTE LIKE 'PFO%' OR ATTRIBUTE LIKE 'PSS%'"),
-   nwiIn(bounds,"ATTRIBUTE LIKE 'L2US%' OR ATTRIBUTE LIKE 'L2EM%' OR ATTRIBUTE LIKE 'L2AB%'"),
+   nwiIn(bounds,["ATTRIBUTE LIKE 'PFO%'","ATTRIBUTE LIKE 'PSS%'"]),
+   nwiIn(bounds,["ATTRIBUTE LIKE 'L2US%'","ATTRIBUTE LIKE 'L2EM%'","ATTRIBUTE LIKE 'L2AB%'"]),
    nwiIn(bounds,"ATTRIBUTE LIKE 'L1UB%'")]);
   const inside=f=>{const pt=labelPt(f.geometry);return inPoly(pt,wma.geometry)&&!inPoly(pt,kc.geometry)};
   const tf=timber.features.filter(inside),ff=flats.features.filter(inside);
@@ -410,6 +444,32 @@ async function loadSeven(){
 }
 document.getElementById("l-7mi").addEventListener("change",e=>{if(e.target.checked){sevenGrp.addTo(map);if(!sevenLoaded)loadSeven();else document.getElementById("sevenkey").hidden=false}
  else{map.removeLayer(sevenGrp);document.getElementById("sevenkey").hidden=true}});
+
+/* ===== Acorn-bearing oak forest =====
+   LANDFIRE 2025 Existing Vegetation Type (30 m). The server recolors its own raster: only the oak
+   classes found in north Alabama are kept, grouped into three tiers. Codes from LF2025_EVT.csv. */
+const EVT_URL="https://lfps.usgs.gov/arcgis/rest/services/Landfire_LF2025/LF2025_EVT_CONUS/ImageServer";
+const OAK_TIER={
+ 1:["Oak-dominated upland forest","#ffc107","White, chestnut, red and black oaks with hickory: the heaviest acorn producers. White oak acorns drop first (Sept–Nov) and deer eat them first. Red oak acorns hold into winter."],
+ 2:["Mixed oak forest","#ff8a65","Oaks share the canopy with pine, sweetgum or beech, so expect a lighter, patchier acorn crop."],
+ 3:["Bottomland hardwoods","#ba68c8","River and creek bottoms with water, willow and cherrybark oaks among other hardwoods. Their small red-oak acorns feed deer, and wood ducks too where they flood."]};
+const OAK={
+ 7305:[1,"Southern Interior Low Plateau Dry-Mesic Oak Forest"],7306:[1,"East Gulf Coastal Plain Northern Loess Plain Oak-Hickory Upland"],
+ 7307:[1,"East Gulf Coastal Plain Northern Dry Upland Hardwood Forest"],7315:[1,"Southern Appalachian Oak Forest"],
+ 7317:[1,"Allegheny-Cumberland Dry Oak Forest and Woodland"],7320:[1,"Central and Southern Appalachian Montane Oak Forest"],
+ 7376:[1,"Southern Ridge and Valley / Cumberland Dry Calcareous Forest"],7527:[1,"East Gulf Coastal Plain Interior Oak Forest"],
+ 7546:[2,"East Gulf Coastal Plain Interior Shortleaf Pine-Oak Forest"],7325:[2,"East Gulf Coastal Plain Northern Mesic Hardwood Slope Forest"],
+ 9223:[3,"South-Central Interior Large Floodplain Forest"],9085:[3,"East Gulf Coastal Plain Small Stream and River Floodplain Forest"]};
+const rgb=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16));
+map.createPane("oak").style.zIndex=390; // above the base map, under boundaries and markers
+const oak=L.esri.imageMapLayer({url:EVT_URL,pane:"oak",opacity:.5,format:"png32",
+ renderingRule:{rasterFunction:"Colormap",rasterFunctionArguments:{
+  Colormap:Object.entries(OAK_TIER).map(([t,v])=>[+t,...rgb(v[1])]),
+  Raster:{rasterFunction:"Remap",rasterFunctionArguments:{InputRanges:Object.keys(OAK).flatMap(v=>[+v,+v+1]),OutputValues:Object.values(OAK).map(o=>o[0]),AllowUnmatched:false}}}}});
+oak.bindPopup((err,res)=>{const o=!err&&OAK[+(res&&res.pixel&&res.pixel.properties.value)];if(!o)return false;const t=OAK_TIER[o[0]];
+ return `<b>${esc(t[0])}</b>${esc(o[1])}<p class="note">${esc(t[2])} Mapped from LANDFIRE 2025 satellite-based vegetation types. Check that it's public land before you hunt it.</p>`});
+oak.on("requesterror",()=>status("The oak forest layer didn't load. Check your connection."));
+document.getElementById("l-oak").addEventListener("change",e=>{e.target.checked?oak.addTo(map):map.removeLayer(oak);document.getElementById("oakkey").hidden=!e.target.checked});
 
 /* ===== Boat ramps with duck-traffic ratings =====
    Locations: ADCNR DCNRBoatRamps service (official), loaded live.
@@ -503,23 +563,24 @@ function labelPt(g){ // a point guaranteed inside the official boundary
 const offStyle=f=>/refuge/i.test(f.properties.Name)
  ?{color:"#d32f2f",weight:2.5,dashArray:"6 4",fillColor:"#ef5350",fillOpacity:.28}
  :{color:"#1b5e20",weight:2,dashArray:"7 5",fill:false};
-const official=L.esri.featureLayer({url:ADCNR,useCors:false,simplifyFactor:.3,precision:6,style:offStyle}).addTo(map);
+const official=L.esri.featureLayer({url:ADCNR,useCors:false,fields:["OBJECTID","Name","Acres"],simplifyFactor:.3,precision:6,style:offStyle}).addTo(map);
 official.bindPopup(l=>{const p=l.feature.properties,ref=/refuge/i.test(p.Name);
  return `<b>${esc(p.Name)}</b>${p.Acres?Math.round(p.Acres).toLocaleString()+" acres · ":""}official ADCNR boundary${ref?`<p class="note" style="color:#c62828">${/key cave/i.test(p.Name)?"Closed to waterfowl hunting.":"Waterfowl refuge: no duck hunting."}</p>`:""}`});
 document.getElementById("l-off").addEventListener("change",e=>e.target.checked?official.addTo(map):map.removeLayer(official));
 // Wheeler NWR: closed to all waterfowl hunting (official refuge parcels, PAD-US)
 const wheelerClosed=L.esri.featureLayer({url:"https://services.arcgis.com/v01gqwM5QqNysAAi/ArcGIS/rest/services/Fee_Manager/FeatureServer/0",
- where:"Unit_Nm='Wheeler National Wildlife Refuge'",simplifyFactor:.3,precision:6,
+ where:"Unit_Nm='Wheeler National Wildlife Refuge'",fields:["OBJECTID"],simplifyFactor:.3,precision:6,
  style:()=>({color:"#d32f2f",weight:2,dashArray:"6 4",fillColor:"#ef5350",fillOpacity:.22})})
  .bindPopup(()=>"<b>Wheeler National Wildlife Refuge</b>No waterfowl hunting anywhere on the refuge. A 335-acre waterfowl sanctuary is also closed to all entry Nov 15 – Feb 28.");
 // Place markers for spots without an official access point inside their official boundary
 setTimeout(()=>{const snapWMA=[...DEER,...DUCK].filter(x=>x.wma);if(snapWMA.length)adcnrQuery("Name IN ("+[...new Set(snapWMA.map(x=>"'"+x.wma.replace(/'/g,"''")+"'"))].join(",")+")").then(fc=>{
- snapWMA.forEach(x=>{const f=fc.features.find(f=>f.properties.Name===x.wma);if(!f)return;const ll=labelPt(f.geometry).map(v=>+v.toFixed(5));
+ const moved=[];snapWMA.forEach(x=>{const f=fc.features.find(f=>f.properties.Name===x.wma);if(!f)return;const ll=labelPt(f.geometry).map(v=>+v.toFixed(5));
   x.ll=ll;x.mi=null;const si=SPOTS.find(r=>r[0]===x.n);if(si){si[1]=ll[0];si[2]=ll[1]}const di=DUCKS.find(r=>r[1]===x.n);if(di){di[2]=ll[0];di[3]=ll[1]}
-  [INFO[x.n],INFO["d:"+x.n]].forEach(m=>m&&m.setLatLng(ll));
-  fetch(`https://api.open-meteo.com/v1/forecast?latitude=${ll[0]}&longitude=${ll[1]}&hourly=temperature_2m,pressure_msl,wind_speed_10m,wind_direction_10m,precipitation,cloud_cover&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=America%2FChicago&past_days=1&forecast_days=8`)
-   .then(r=>r.ok?r.json():Promise.reject()).then(j=>{x.cw=digest(j.hourly);render()}).catch(()=>{});
- });render();
+  [INFO[x.n],...(INFO["d:"+x.n]||[])].forEach(m=>m&&m.setLatLng(ll));moved.push(x);
+ });
+ if(moved.length)wxFetch(moved.map(x=>x.ll)).then(a=>{moved.forEach((x,i)=>x.cw=a[i]);renderSoon()}).catch(()=>{});
+ oakFetch(moved);
+ renderSoon();
 }).catch(()=>status("Official WMA boundaries didn't load, so Little River and Mallard-Fox markers may sit at their area's map center."))},0);
 
 /* ================= HUNT SCORE ================= */
@@ -540,7 +601,7 @@ const DEER=[
  {n:"Black Warrior WMA",ll:[34.3323,-87.3529],h:4,p:4,bow:["10/15-1/27"],gun:["12/10-12/13","12/17-12/20"],note:"Gun is bucks only, 4 points on one side. Dec 10–13 is Zone A, Dec 17–20 Zone B."},
 ];
 const DUCK=[
- {n:"Mud Creek WMA",ll:[34.7547,-85.9006],h:5,p:2,dwu:true,note:"Green Tree Reservoir is flooded oak timber. 25-shell limit, no launching before 3 AM. Airboats and go-devil motors banned west of Hwy 72 until early February."},
+ {n:"Mud Creek WMA",ll:[34.7547,-85.9006],h:5,p:2,dwu:true,gtr:true,note:"Green Tree Reservoir is flooded oak timber. 25-shell limit, no launching before 3 AM. Airboats and go-devil motors banned west of Hwy 72 until early February."},
  {n:"Raccoon Creek WMA",ll:[34.7519,-85.8364],h:4,p:3,dwu:true,note:"Air-cooled motors banned in the dewatering unit north of Hwy 117."},
  {n:"Seven Mile Island WMA",ll:[34.7473,-87.7459],h:4,p:4,boat:true,note:"Boat-access islands. Key Cave NWR section closed."},
  {n:"Crow Creek WMA",ll:[34.8400,-85.8317],h:3,p:3,note:"Open daily. Stay off Crow Creek Refuge."},
@@ -561,6 +622,8 @@ const opp=d=>comp(d+180);
 const dkey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const DAYS=[...Array(7)].map((_,i)=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+i);return d});
 let day=0,mode=ls.get("hs-mode","gun"),WX=null,wxErr=false;
+// Data arriving from several requests redraws the panel once per frame, not once per response
+let rq=0;const renderSoon=()=>{rq=rq||requestAnimationFrame(()=>{rq=0;render()})};
 
 /* weather fetch: all spots in one Open-Meteo call */
 const PTS=[...DEER,...DUCK];
@@ -584,10 +647,21 @@ const digest=h=>{const by={};h.time.forEach((t,i)=>{const k=t.slice(0,10),hr=+t.
    pDay:(()=>{const i=rows.find(([hr])=>hr===16)?.[1];return (i!=null&&p7!=null)?h.pressure_msl[i]-p7:0})()};
   prevP=p7});
  return out};
-const url="https://api.open-meteo.com/v1/forecast?latitude="+PTS.map(s=>s.ll[0]).join(",")+"&longitude="+PTS.map(s=>s.ll[1]).join(",")+
- "&hourly=temperature_2m,pressure_msl,wind_speed_10m,wind_direction_10m,precipitation,cloud_cover&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=America%2FChicago&past_days=1&forecast_days=8";
-fetch(url).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{const a=Array.isArray(j)?j:[j];WX=a.map(l=>digest(l.hourly));render()})
- .catch(()=>{wxErr=true;render()});
+/* Forecasts for any list of points: points missing from the browser cache go out in one request,
+   and each point's digested forecast is kept for an hour so reloads don't hit the network */
+const WX_TTL=36e5,wxKey=ll=>ll.map(v=>(+v).toFixed(4)).join(",");
+function wxFetch(lls){
+ const now=Date.now(),C=ls.get("hs-wxc",{}),miss=new Map();
+ lls.forEach(ll=>{const k=wxKey(ll);if(!(C[k]&&now-C[k].t<WX_TTL))miss.set(k,ll)});
+ const done=()=>lls.map(ll=>C[wxKey(ll)].d);
+ if(!miss.size)return Promise.resolve(done());
+ const P=[...miss.values()];
+ return fetch("https://api.open-meteo.com/v1/forecast?latitude="+P.map(ll=>ll[0]).join(",")+"&longitude="+P.map(ll=>ll[1]).join(",")+"&hourly=temperature_2m,pressure_msl,wind_speed_10m,wind_direction_10m,precipitation,cloud_cover&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=America%2FChicago&past_days=1&forecast_days=8")
+  .then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{const a=Array.isArray(j)?j:[j],keep=ls.get("hs-wxc",{});
+   for(const k in keep)if(now-keep[k].t>=WX_TTL)delete keep[k];
+   [...miss.keys()].forEach((k,i)=>{C[k]=keep[k]={t:now,d:digest(a[i].hourly)}});ls.set("hs-wxc",keep);return done()});
+}
+wxFetch(PTS.map(s=>s.ll)).then(a=>{WX=a;renderSoon()}).catch(()=>{wxErr=true;renderSoon()});
 
 /* season gates */
 function gate(s,kind,d){
@@ -645,6 +719,7 @@ function factors(s,kind,d){
  const ob=obsPressure(s.n,kind,wkend);
  f.pressure=ob&&!(s.boat&&!boatOK)?clamp(est*(1-ob.k)+ob.v*ob.k):est;
  f.habitat=20+(s.h-1)*20;
+ const ac=acornScore(s,d,kind);if(ac){f.acorn=ac;f.habitat=clamp(kind==="duck"?.7*f.habitat+.3*ac.score:.5*f.habitat+.5*ac.score)}
  s.mi=s.mi||mi(HOME,s.ll);
  f.distance=s.mi<=25?100:s.mi>=150?15:clamp(100-(s.mi-25)*.68);
  f.mine=(STARS[s.n]??3)*20;
@@ -692,10 +767,10 @@ function timeBox(s,kind,d){const a=amPm(s,kind,d),so=a.so;
  return `<div class="tip"><b>Best time: ${a.pick}</b> (morning ${a.am} · evening ${a.pm})<br><small>Morning: ${esc(a.why.am.join(", ")||"nothing stands out")}</small><br><small>Evening: ${esc(a.why.pm.join(", ")||"nothing stands out")}</small><br><small>Legal shooting ${fmtT(st)} – ${fmtT(en)} · sunrise ${fmtT(so.sunrise)}, sunset ${fmtT(so.sunset)} · ${phaseName(so.ph)}, ${Math.round(so.frac*100)}% lit${so.nearNF?" (strong solunar days)":""} · solunar majors ${so.majors.map(fmtT).join(", ")}, minors ${so.minors.map(fmtT).join(", ")||"–"}</small></div>`}
 
 /* Hourly activity (solunar + dawn/dusk + weather) and 7-day rating, drawn as vertical bars */
-function hourly(s,d){
+function hourly(s,d,kind){
  const so=solunar(s.ll,d),x=wxOf(s,d),day=new Date(d);day.setHours(0,0,0,0);
  const phaseK=so.nearNF?1.15:(Math.abs(so.ph-.25)<.05||Math.abs(so.ph-.75)<.05)?.9:1;
- const legal=[so.sunrise.getTime()-18e5,so.sunset.getTime()+18e5];
+ const legal=[so.sunrise.getTime()-18e5,so.sunset.getTime()+(kind==="duck"?0:18e5)]; // waterfowl shooting ends at sunset
  return [...Array(24)].map((_,h)=>{const t=day.getTime()+h*36e5+18e5;let v=10,kind="";
   so.majors.forEach(m=>{const dm=Math.abs(t-m.getTime())/6e4;if(dm<=60){v+=55;kind="major"}else if(dm<=120)v+=20});
   so.minors.forEach(m=>{const dm=Math.abs(t-m.getTime())/6e4;if(dm<=30){v+=30;kind=kind||"minor"}else if(dm<=75)v+=10});
@@ -710,7 +785,7 @@ function dayRating(s,d){const so=solunar(s.ll,d);const ph=Math.min(so.ph,Math.ab
  so.majors.forEach(m=>{if(near(m.getTime()))r+=20});so.minors.forEach(m=>{if(near(m.getTime()))r+=8});return clamp(r)}
 function renderSol(list){
  const pickName=open||(list.find(r=>r.t!=null)||list[0]).s.n;const s=[...DEER,...DUCK].find(x=>x.n===pickName);if(!s)return;
- const d=DAYS[day],H=hourly(s,d),so=solunar(s.ll,d);
+ const d=DAYS[day],H=hourly(s,d,mode),so=solunar(s.ll,d);
  const col=b=>b.kind==="major"?"#e8622a":b.kind==="minor"?"#f0a030":"#7d9a83";
  const now=new Date(),isToday=dkey(now)===dkey(d),nowPct=(now.getHours()+now.getMinutes()/60)/24*100;
  const best=[...H].filter(b=>b.light).sort((a,b)=>b.v-a.v)[0];
@@ -755,7 +830,54 @@ function migScore(d){
  return {score,norm,ratio,adj,push,why,exp:Math.round(expected(t)*adj)};
 }
 fetch("https://api.open-meteo.com/v1/forecast?latitude=39.80&longitude=-89.65&daily=temperature_2m_min,snowfall_sum&temperature_unit=fahrenheit&precipitation_unit=inch&timezone=America%2FChicago&past_days=3&forecast_days=8")
- .then(r=>r.ok?r.json():Promise.reject()).then(j=>{NORTH={time:j.daily.time,tmin:j.daily.temperature_2m_min,snow:j.daily.snowfall_sum};render()}).catch(()=>{});
+ .then(r=>r.ok?r.json():Promise.reject()).then(j=>{NORTH={time:j.daily.time,tmin:j.daily.temperature_2m_min,snow:j.daily.snowfall_sum};renderSoon()}).catch(()=>{});
+
+/* ===== Acorns: how much oak is near a spot, and how many acorns are on the ground that day =====
+   Oak share: LANDFIRE 2025 vegetation sampled every 250 m within 2 miles of the marker, cached for good
+   (the vegetation map doesn't change). Timing: rough north Alabama drop windows by oak group. */
+const OAK_R=2*1609.34,OAK_STEP=250,OAK_V="lf2025";
+function oakPts(ll){const k=Math.floor(OAK_R/OAK_STEP),c=Math.cos(ll[0]*Math.PI/180),p=[];
+ for(let i=-k;i<=k;i++)for(let j=-k;j<=k;j++){const dx=i*OAK_STEP,dy=j*OAK_STEP;if(dx*dx+dy*dy<=OAK_R*OAK_R)p.push([+(ll[1]+dx/(111320*c)).toFixed(5),+(ll[0]+dy/111320).toFixed(5)])}return p}
+function oakFetch(spots){
+ const C=ls.get("hs-oak",{}),need=new Map(); // spots sharing a location (deer and duck copies) share one request
+ spots.forEach(s=>{const k=OAK_V+":"+wxKey(s.ll);if(C[k])s.oak=C[k];else need.set(k,[...(need.get(k)||[]),s])});
+ if(!need.size)return renderSoon();
+ need.forEach((list,k)=>{const body=new URLSearchParams({geometry:JSON.stringify({points:oakPts(list[0].ll),spatialReference:{wkid:4326}}),geometryType:"esriGeometryMultipoint",returnFirstValueOnly:"true",f:"json"});
+  fetch(EVT_URL+"/getSamples",{method:"POST",body}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+   const v=(j.samples||[]).map(x=>Math.round(+x.value));if(!v.length)throw 0;
+   const t=[0,0,0,0];v.forEach(x=>t[OAK[x]?OAK[x][0]:0]++);
+   const o={u:t[1]/v.length,m:t[2]/v.length,b:t[3]/v.length};
+   const keep=ls.get("hs-oak",{});keep[k]=o;ls.set("hs-oak",keep);
+   // skip spots whose marker moved (official boundary snap) while this was loading
+   list.forEach(s=>{if(OAK_V+":"+wxKey(s.ll)===k)s.oak=o});renderSoon()}).catch(()=>{})});
+}
+const pw=(pts,t)=>{if(t<=pts[0][0])return pts[0][1];for(let i=1;i<pts.length;i++)if(t<=pts[i][0]){const [a,va]=pts[i-1],[b,vb]=pts[i];return va+(vb-va)*(t-a)/(b-a)}return pts[pts.length-1][1]};
+// Share of the year's acorns on the ground and uneaten, by day of season (0 = Oct 1)
+const WHITE=[[-21,0],[9,1],[40,1],[75,.2],[106,.05]];      // white, chestnut oak: Sept 10 – early Nov drop, eaten or sprouted by mid-Dec
+const RED=[[0,0],[31,1],[75,1],[106,.6],[132,.3]];         // red, black, southern red oak: Oct drop, lasts through winter
+const BOTTOM=[[14,0],[45,1],[92,1],[132,.5]];              // water, willow, cherrybark oak: late drop, lasts into Feb
+const CROP={poor:[.4,"poor"],below:[.7,"below-average"],avg:[1,"average"],good:[1.15,"good"],bumper:[1.3,"bumper"]};
+const cropSel=document.getElementById("crop");cropSel.value=ls.get("hs-crop","avg");if(!CROP[cropSel.value])cropSel.value="avg";
+cropSel.addEventListener("change",()=>{ls.set("hs-crop",cropSel.value);render()});
+function acornScore(s,d,kind){
+ const o=s.oak;if(!o)return null;const duck=kind==="duck";
+ const t=dOrd(d.getMonth()+1,d.getDate()),w=pw(WHITE,t),r=pw(RED,t),b=pw(BOTTOM,t),up=.5*w+.5*r;
+ const crop=CROP[cropSel.value]||CROP.avg;
+ // Wood ducks feed on the small acorns of bottomland red oaks (water, willow, cherrybark), rarely far uphill.
+ // A green tree reservoir is flooded oak the vegetation map can't see, so it counts as full bottomland.
+ const bot=duck&&s.gtr?Math.max(o.b,.15):o.b;
+ const idx=duck?bot*b+(o.u+o.m)*.1*r:o.u*up+o.m*.6*up+o.b*.8*b,full=duck?.15:.5;
+ let score=clamp(idx/full*100*crop[0]),fresh="";
+ // During the drop, a windy day or a soaking rain knocks fresh acorns down (today or yesterday)
+ if(t>=0&&t<=92&&(duck?bot:o.u+o.m+o.b)>=(duck?.03:.1)){const y=new Date(d);y.setDate(y.getDate()-1);
+  const gust=x=>x&&x.hrs?Math.max(0,...x.hrs.filter(Boolean).map(h=>h.w)):0,xs=[wxOf(s,y),wxOf(s,d)];
+  if(Math.max(...xs.map(gust))>=18)fresh="wind";else if(xs.some(x=>x&&x.rain>=.5))fresh="rain";
+  if(fresh)score=clamp(score+8)}
+ const stage=duck?(t<14?"bottomland oaks haven't started dropping":b>=.9?"bottomland acorns at peak":b>=.6?"bottomland acorns thinning":"bottomland acorns getting scarce")
+  :w>=.6&&r<.6?"white oak acorns are dropping now; red oaks come later":w>=.6?"white and red oak acorns are both down":r>=.9?(w>.3?"red oak acorns at peak; white oak acorns going fast":"red oak acorns at peak; white oak acorns mostly gone"):r>=.5?"red oak acorns still on the ground, thinning":r>=.25&&t>0?"red oak acorns getting scarce":t<0?"acorns haven't started dropping":"most acorns eaten or gone";
+ return {score,share:o.u+o.m+o.b,o,stage,fresh,crop:crop[1],duck,gtr:duck&&!!s.gtr}}
+const acornLine=a=>`Acorns ${a.score}: ${Math.round(a.share*100)}% oak forest within 2 mi (${Math.round(a.o.u*100)}% upland oak${a.o.m>=.01?`, ${Math.round(a.o.m*100)}% mixed`:""}${a.o.b>=.01?`, ${Math.round(a.o.b*100)}% bottomland`:""})${a.gtr?", plus the green tree reservoir's flooded oak":""}; ${a.stage}${a.fresh?`; ${a.fresh==="wind"?"strong wind":"a soaking rain"} should knock fresh acorns down`:""}. Crop: ${a.crop}. ${a.duck?"For ducks, bottomland oaks count most. Acorns are 30% of habitat, my rating 70%.":"Habitat blends this 50/50 with my rating."}`;
+oakFetch([...DEER,...DUCK]);
 
 /* Busy days: weekends and holidays (level 2) and school winter break weekdays (level 1) */
 const nthMon=(y,m,n)=>{const d=new Date(y,m,1);const off=(8-d.getDay())%7;return 1+off+(n-1)*7};
@@ -857,6 +979,7 @@ document.getElementById("logimp").addEventListener("change",e=>{const f=e.target
 function renderW(){const w=W[mode];document.getElementById("wts").innerHTML=FACT.map(([k,l])=>`<label class="wt">${l}<input type="range" min="0" max="50" value="${w[k]}" data-k="${k}"><span>${w[k]}</span></label>`).join("")}
 let open=null;
 function render(){
+ if(rq){cancelAnimationFrame(rq);rq=0}
  const kind=mode,d=DAYS[day],list=(kind==="duck"?DUCK:DEER).map(s=>scoreSpot(s,kind,d)).sort((a,b)=>(b.t??-1)-(a.t??-1));
  document.getElementById("wxstat").textContent=wxErr?"Couldn't load the forecast, so weather counts as neutral (50). Check your connection.":WX?`Forecast loaded for ${d.toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric"})}.`:"Loading forecast…";
  renderVs();renderSol(list);
@@ -866,6 +989,7 @@ function render(){
   <div class="tip">${esc(wxLine(r.x))}<br>${esc(tipFor(kind,r.x))}</div>
   ${timeBox(r.s,kind,d)}
   <p class="note" style="margin-top:6px">${r.ob?`Pressure ${r.f.pressure}: from your ${r.ob.n} log${r.ob.n>1?"s":""} (average ${r.ob.v}${r.ob.matched?"":", other day types"}), blended ${Math.round(r.ob.k*100)}% with my estimate of ${r.est}.${r.ob.seen!=null?` You've averaged ${r.ob.seen} ${kind==="duck"?"ducks":"deer"} seen per trip here.`:""}`:`No logs yet, so pressure is my estimate (${r.est}).`}</p>
+  ${r.f.acorn?`<p class="note" style="margin-top:6px">${esc(acornLine(r.f.acorn))}</p>`:!r.s.oak?`<p class="note" style="margin-top:6px">Acorns: waiting for the oak forest map for this spot. Until it loads, habitat is my rating alone.</p>`:""}
   <button class="lbtn" data-log="${esc(k)}">+ Log a hunt here</button>
   <p class="note" style="margin-top:6px">${esc(r.s.note)}</p>
   <label class="wt">My rating<select data-star="${esc(k)}">${[0,1,2,3,4,5].map(v=>`<option ${(STARS[k]??3)===v?"selected":""}>${v}</option>`).join("")}</select><span>★</span></label></div></li>`}).join("");
@@ -879,7 +1003,8 @@ function render(){
 document.getElementById("days").addEventListener("click",e=>{const b=e.target.closest("button");if(b){day=+b.dataset.i;renderDays();render()}});
 modeSel.addEventListener("change",e=>{mode=e.target.value;ls.set("hs-mode",mode);renderW();render()});
 ["hasboat","colormap"].forEach(id=>document.getElementById(id).addEventListener("change",render));
-document.getElementById("wts").addEventListener("input",e=>{const k=e.target.dataset.k;if(!k)return;W[mode][k]=+e.target.value;e.target.nextElementSibling.textContent=e.target.value;ls.set("hs-w",W);render()});
+document.getElementById("wts").addEventListener("input",e=>{const k=e.target.dataset.k;if(!k)return;W[mode][k]=+e.target.value;e.target.nextElementSibling.textContent=e.target.value;renderSoon()});
+document.getElementById("wts").addEventListener("change",()=>ls.set("hs-w",W));
 document.getElementById("wreset").addEventListener("click",()=>{W[mode]={...DEFW[mode]};ls.set("hs-w",W);renderW();render()});
 document.getElementById("rank").addEventListener("click",e=>{const b=e.target.closest(".ri");if(!b)return;const n=b.dataset.n;open=open===n?null:n;
  const s=[...DEER,...DUCK].find(s=>s.n===n);if(s)map.setView(s.ll,Math.max(map.getZoom(),12));render()});
@@ -900,8 +1025,8 @@ function buildSpot(c){
  return out;
 }
 function fetchCW(spots){
- spots.forEach(sp=>{fetch(`https://api.open-meteo.com/v1/forecast?latitude=${sp.ll[0]}&longitude=${sp.ll[1]}&hourly=temperature_2m,pressure_msl,wind_speed_10m,wind_direction_10m,precipitation,cloud_cover&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=America%2FChicago&past_days=1&forecast_days=8`)
-  .then(r=>r.ok?r.json():Promise.reject()).then(j=>{const cw=digest(j.hourly);[...DEER,...DUCK].filter(x=>x.cid===sp.id).forEach(x=>x.cw=cw);render()}).catch(()=>{})});
+ if(!spots.length)return;
+ wxFetch(spots.map(sp=>sp.ll)).then(a=>{spots.forEach((sp,i)=>[...DEER,...DUCK].filter(x=>x.cid===sp.id).forEach(x=>x.cw=a[i]));renderSoon()}).catch(()=>{});
 }
 function applyCustom(){
  for(const arr of [DEER,DUCK])for(let i=arr.length-1;i>=0;i--)if(arr[i].custom)arr.splice(i,1);
@@ -913,7 +1038,7 @@ function applyCustom(){
      return kinds.map(kd=>{const r=scoreSpot(s,kd,d);return `<tr><td>${kd==="duck"?"Ducks":kd==="gun"?"Deer gun":"Deer bow"}</td><td><b>${r.t==null?"Closed":r.t}</b>${r.t!=null?" · best "+amPm(s,kd,d).pick.toLowerCase():""}</td></tr>`}).join("")}).join("");
     return `<b>${esc(c.name)}</b><small>${esc(c.land||"")}</small><table style="margin-top:4px">${rows}</table><p class="note">${d.toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"})} · pick another day in the Hunt Score panel</p><button class="lbtn sm" data-edit="${esc(c.id)}">Edit</button>`})
    .addTo(cLayer)});
- fetchCW(CUSTOM);
+ fetchCW(CUSTOM);oakFetch([...DEER,...DUCK].filter(x=>x.custom));
 }
 const save=()=>ls.set("hs-custom",CUSTOM);
 function landCheck(ll){

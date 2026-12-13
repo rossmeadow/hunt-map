@@ -15,7 +15,7 @@ You need Docker (Docker Desktop on Mac or Windows, or Docker Engine on Linux).
 docker compose up -d --build
 ```
 
-Open **http://localhost:8080** in your browser.
+Open **http://localhost:8082** in your browser.
 
 Stop it with:
 
@@ -27,16 +27,16 @@ Without Compose:
 
 ```bash
 docker build -t huntsville-hunt-map .
-docker run -d --name hunt-map -p 8080:8080 --restart unless-stopped huntsville-hunt-map
+docker run -d --name hunt-map -p 8082:8080 --restart unless-stopped huntsville-hunt-map
 ```
 
 Without Docker at all, open `site/index.html` directly in a browser. Everything works except possibly "Show my location". Some browsers only allow location on `localhost` or HTTPS, which the container gives you.
 
 ### Using it on your phone
 
-Run the container on a computer at home, then open `http://<that-computer's-IP>:8080` from your phone on the same Wi-Fi. Phone browsers only share GPS location over HTTPS. If you want the location button to work away from home, put it behind HTTPS: for example, deploy the `site/` folder to a free static host such as Netlify, Cloudflare Pages or GitHub Pages, or put a reverse proxy like Caddy in front of the container.
+Run the container on a computer at home, then open `http://<that-computer's-IP>:8082` from your phone on the same Wi-Fi. Phone browsers only share GPS location over HTTPS. If you want the location button to work away from home, put it behind HTTPS: for example, deploy the `site/` folder to a free static host such as Netlify, Cloudflare Pages or GitHub Pages, or put a reverse proxy like Caddy in front of the container.
 
-The container serves on port 8080 and has a health check at `/healthz`.
+Inside the container nginx listens on port 8080; Compose publishes it on port **8082** on your computer (change `"8082:8080"` in `docker-compose.yml` to use another port). The health check is at `/healthz`.
 
 ---
 
@@ -56,6 +56,8 @@ The container serves on port 8080 and has a health check at `/healthz`.
 | Guntersville shallows | Water 8 ft deep or less: submerged weed beds (teal), emergent marsh and flats (gold), other shallows (light blue). Shown at zoom 11 and closer. | USFWS National Wetlands Inventory, lacustrine littoral class |
 | Probable duck spots | Up to 15 numbered pink diamonds on Lake Guntersville, best first | Computed in the browser from NWI shallows and timber |
 | Wooded wetlands | Forested and shrub swamp: flooded timber, buttonbush, beaver ponds. Shown at zoom 11 and closer. | USFWS National Wetlands Inventory |
+| Charted depth: 9 ft line | **Dark blue:** 9 ft or deeper, mostly the old river channel. **Light blue:** charted water under 9 ft. Unshaded creek arms weren't charted. Tap for the depth range and survey year. Shown at zoom 9 and closer; turning it on jumps to Guntersville. | USACE Inland Electronic Navigational Charts, `DEPTH_AREA` |
+| Acorn-bearing oak forest | **Amber:** oak-dominated upland (most acorns). **Coral:** oak mixed with pine or sweetgum. **Purple:** bottomland hardwoods with water, willow and cherrybark oak. Forest stands at 30 m, not single trees. Tap for the forest type. | LANDFIRE 2025 Existing Vegetation Type |
 
 Other controls: **Jump to** any spot, and **Show my location** for GPS.
 
@@ -73,6 +75,7 @@ Other controls: **Jump to** any spot, and **Show my location** for GPS.
 
 Options:
 - **I have a boat.** Boat-only spots get a pressure bonus. Unchecked, they're capped at 10.
+- **This fall's acorn crop** (Poor to Bumper, default Average) scales the acorn part of the habitat score. Set it from what you see while scouting.
 - **Color the map by score** turns the score markers on or off.
 - **Weights for this game** has a slider per factor, saved separately for each game.
 
@@ -111,11 +114,31 @@ Before scoring, each spot is checked against its 2026–27 season dates for the 
 | **Weather** | 35% cold (degrees below normal high × 4), 25% front (pressure rise from yesterday 7 AM), 20% wind (calm best, over 20 mph worst), 20% rain (dry best) | 30% cold (× 3.5, +10 for a N/NW wind), 25% wind (8–18 mph best), 20% sky (light rain or overcast best, bluebird lower), 25% front (day after a front best) |
 | **Timing** | Rut: Dec 18 – Jan 10 = 100, Dec 10–17 and Jan 11–20 = 75, otherwise 45 | **Migration** (see below): 30 + 70 × where the day falls on the typical Wheeler NWR duck curve, scaled by how this season compares with normal, plus a northern cold push |
 | **Pressure** | Base rating 1–5 (5 = fewest hunters) → 20–100. −15 on weekends, −18 on holidays, −8 on school-break weekdays (halved for boat-only spots). +15 for boat-only spots if you have a boat. Blended with your hunt-log reports (see below). | Same |
-| **Habitat** | Base rating 1–5 → 20–100 | Same |
+| **Habitat** | Base rating 1–5 → 20–100, blended 50/50 with **acorns** (see below) | Base rating, blended 70/30 with **acorns** |
 | **Distance** | Straight-line miles from Huntsville: 25 mi or less = 100, sliding to 15 at 150 mi | Same |
 | **My rating** | Your stars 0–5 → 0–100 (default 3) | Same |
 
 Normal highs used for "cold": Dec 55°F, Jan 52°F, Feb 56°F (NWS Huntsville averages).
+
+### Acorns
+
+Acorns are the main fall and winter food for deer and wood ducks, so the habitat factor looks at how much oak forest is near each spot and whether its acorns are on the ground right now.
+
+1. **Oak near the spot.** The app samples the LANDFIRE 2025 vegetation map every 250 m within 2 miles of the marker and counts the share that is oak-dominated upland, mixed oak, or bottomland hardwood. This is fetched once per location and kept for good in the browser (`hs-oak`).
+2. **What's on the ground today.** Each oak group follows its own season curve (the share of the year's acorns down and not yet eaten):
+   - **White and chestnut oak:** drop from mid-September, peak through early November, mostly eaten or sprouted by mid-December.
+   - **Red, black and southern red oak:** drop through October, peak into mid-December, then thin to about a third by early February.
+   - **Bottomland oaks (water, willow, cherrybark):** drop from mid-October, peak through December, about half left in February.
+3. **Score.**
+   - **Deer:** upland oak counts fully, mixed oak at 60%, bottomland at 80%. About half the area in productive oak scores 100.
+   - **Ducks:** only bottomland oak counts fully (upland oak at 10%), because wood ducks feed on the small bottomland acorns. About 15% bottomland scores 100. A green-tree reservoir (Mud Creek's Wannville unit) counts as at least 15% bottomland, since the vegetation map can't see flooded oak.
+   - The result is multiplied by your **acorn crop** setting: Poor ×0.4, Below average ×0.7, Average ×1, Good ×1.15, Bumper ×1.3.
+   - **Fresh drop:** until about New Year's, if the spot had winds of 18 mph or more, or half an inch of rain, that day or the day before, it gets +8 for newly knocked-down acorns.
+4. **Blend.** Deer habitat = 50% your rating + 50% acorns. Duck habitat = 70% your rating + 30% acorns, since water level and cover matter more for ducks.
+
+The spot's breakdown shows the oak share, the stage of the drop (for example, "red oak acorns at peak; white oak acorns mostly gone") and any fresh-drop bonus. Until the oak map loads for a spot, habitat is your rating alone.
+
+The curves are typical north Alabama timing, not measured drops. Crops vary a lot year to year and tree to tree, so scout.
 
 ### 3. Default weights
 
@@ -206,13 +229,17 @@ This uses the forecast wind direction at 7 AM.
 
 ### Forecast
 
-The page calls the free [Open-Meteo](https://open-meteo.com) forecast API once on load, with every spot in a single request: hourly temperature, pressure, wind, rain and cloud cover. For each day it uses the high and low, the average wind at dawn (5–9 AM) and dusk (3–6 PM), the 7 AM wind direction, daytime rain, and the pressure change from the previous 7 AM. If the forecast doesn't load, weather counts as a neutral 50.
+The page calls the free [Open-Meteo](https://open-meteo.com) forecast API on load, with every spot in a single request: hourly temperature, pressure, wind, rain and cloud cover. Your own spots share one more request. Each spot's forecast is kept in the browser for an hour (`hs-wxc`), so reloading within the hour doesn't refetch it. For each day it uses the high and low, the average wind at dawn (5–9 AM) and dusk (3–6 PM), the 7 AM wind direction, daytime rain, and the pressure change from the previous 7 AM. If the forecast doesn't load, weather counts as a neutral 50.
 
 ---
 
 ## Lake Guntersville depth and duck spots
 
-No free, public depth-contour layer exists for Guntersville; detailed contours are in paid apps like Navionics and i-Boating. The app uses the **National Wetlands Inventory depth classes** instead:
+No free, public depth-contour survey exists for Guntersville. TVA's bathymetry isn't published, and detailed contours are in paid apps like Navionics and i-Boating. The app uses two public sources instead.
+
+**Charted depth: 9 ft line.** The Army Corps' Tennessee River navigation charts (2007 surveys) mark only one depth line on Guntersville, at 9 ft. The layer shades charted water 9 ft or deeper in dark blue and under 9 ft in light blue. Upper creek arms weren't charted and stay unshaded. Depths are at the chart's pool level, and the lake runs about 2 ft lower in winter. The same charts cover Wheeler and Pickwick.
+
+**Shallows: National Wetlands Inventory depth classes.**
 
 - **Littoral (`L2…`)** is lake water 8 ft deep or less at low water. That's where puddle ducks feed and where you can set decoys.
 - `L2AB` marks submerged weed beds: hydrilla, milfoil and pondweed. Gadwall, wigeon and divers key on these.
@@ -341,6 +368,8 @@ Nothing on the map is placed by estimate. Each marker sits on an official point 
 | Check stations and boat ramps | ADCNR `CheckingStations` and `DCNRBoatRamps` MapServers (values copied into the app) |
 | Public land | `https://services.arcgis.com/v01gqwM5QqNysAAi/ArcGIS/rest/services/Fee_Manager/FeatureServer/0` (USGS PAD-US) |
 | Wetlands | `https://fwspublicservices.wim.usgs.gov/wetlandsmapservice/rest/services/Wetlands/MapServer` (USFWS NWI) |
+| Charted depth | `https://services7.arcgis.com/n1YM8pTrFmm7L4hs/ArcGIS/rest/services/USACE_IENC_Master_Service/FeatureServer/96` (USACE IENC `DEPTH_AREA`) |
+| Oak forest | `https://lfps.usgs.gov/arcgis/rest/services/Landfire_LF2025/LF2025_EVT_CONUS/ImageServer` (LANDFIRE 2025 EVT; type names from LANDFIRE's `LF2025_EVT.csv`) |
 | Lot lines: Madison and Limestone | `https://maps.madisonal.gov/server/rest/services/Development_Dashboard_Base_MIL1/MapServer` |
 | Lot lines: Jackson | `https://web3.kcsgis.com/kcsgis/rest/services/Jackson/Public_ISV_Jackson/MapServer` |
 | Lot lines: Marshall | `https://al50portal.kcsgis.com/al50server/rest/services/Marshall_Public_ISV/MapServer` |
@@ -365,6 +394,9 @@ Everything lives in `site/index.html`. Search for these arrays near the bottom o
 - **`HOME`**: the point distances are measured from. Change it if you live outside Huntsville.
 - **`SPOTS`** and **`DUCKS`**: the info markers on the left-panel layers.
 - **`COUNTIES`**: parcel servers. Add a county with its MapServer URL and parcel layer ID.
+- **`OAK`**: LANDFIRE vegetation codes counted as oak, each with its group (1 upland, 2 mixed, 3 bottomland). If you change it, bump `OAK_V` so cached oak shares are refetched.
+- **`WHITE`**, **`RED`**, **`BOTTOM`**: the acorn season curves, as `[day, share]` pairs where day 0 is Oct 1.
+- **`gtr: true`** on a `DUCK` spot marks a green-tree reservoir for the acorn score.
 
 ### Updating
 
@@ -379,7 +411,7 @@ No rebuild or restart is needed. Rebuild only when `Dockerfile` or `nginx.conf` 
 docker compose up -d --build
 ```
 
-Your star ratings and weights are saved in the browser (`localStorage` keys `hs-w`, `hs-stars`, `hs-mode`). Clear site data to reset them.
+Your star ratings and weights are saved in the browser (`localStorage` keys `hs-w`, `hs-stars`, `hs-mode`, `hs-crop`, plus `hs-mig`, `hs-log` and `hs-custom`), along with an hour-long forecast cache (`hs-wxc`) and a permanent oak-share cache (`hs-oak`). Clear site data to reset them.
 
 **Each season,** update the date ranges in `DEER` and `DUCK` and the timing windows in `factors()` from the new ADCNR WMA rule (220-2-.56), the waterfowl rule (220-2-.77) and the Wheeler NWR hunt permit.
 
@@ -412,7 +444,7 @@ Do this every month or so, or whenever Docker Scout flags critical or high issue
 ```
 hunt-map/
 ├── Dockerfile            # nginx/nginx-unprivileged:stable-alpine (non-root), serves site/ on 8080, health check at /healthz
-├── docker-compose.yml    # one-command build and run
+├── docker-compose.yml    # one-command build and run, published on port 8082
 ├── nginx.conf            # gzip, caching, health check
 ├── .dockerignore
 ├── README.md             # this file

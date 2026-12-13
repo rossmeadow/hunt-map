@@ -6,7 +6,7 @@ services:
     image: huntsville-hunt-map:latest
     container_name: hunt-map
     ports:
-      - "8080:8080"
+      - "8082:8080"
     volumes:
       # Live-serve the site folder: replace files in ./site and refresh the browser.
       # No rebuild needed for changes to index.html or anything else in site/.
