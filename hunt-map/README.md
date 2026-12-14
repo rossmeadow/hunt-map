@@ -34,7 +34,9 @@ Without Docker at all, open `site/index.html` directly in a browser. Everything 
 
 ### Using it on your phone
 
-Run the container on a computer at home, then open `http://<that-computer's-IP>:8082` from your phone on the same Wi-Fi. Phone browsers only share GPS location over HTTPS. If you want the location button to work away from home, put it behind HTTPS: for example, deploy the `site/` folder to a free static host such as Netlify, Cloudflare Pages or GitHub Pages, or put a reverse proxy like Caddy in front of the container.
+Open **https://rossmeadow.github.io/hunt-map/** on your phone. It's the same page served over HTTPS by GitHub Pages, so **Track my location** works anywhere you have a cell signal. Every push to `main` that changes `site/` republishes it automatically (`.github/workflows/pages.yml`). Your stars, logs and spots stay in each browser, so the phone and the computer keep separate copies; use the hunt log's Export and Import to move them.
+
+The Docker container serves plain HTTP. Phone browsers won't share GPS location with it over your home network, so use the HTTPS address on your phone.
 
 Inside the container nginx listens on port 8080; Compose publishes it on port **8082** on your computer (change `"8082:8080"` in `docker-compose.yml` to use another port). The health check is at `/healthz`.
 
