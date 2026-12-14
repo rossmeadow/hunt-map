@@ -59,7 +59,9 @@ Inside the container nginx listens on port 8080; Compose publishes it on port **
 | Charted depth: 9 ft line | **Dark blue:** 9 ft or deeper, mostly the old river channel. **Light blue:** charted water under 9 ft. Unshaded creek arms weren't charted. Tap for the depth range and survey year. Shown at zoom 9 and closer; turning it on jumps to Guntersville. | USACE Inland Electronic Navigational Charts, `DEPTH_AREA` |
 | Acorn-bearing oak forest | **Amber:** oak-dominated upland (most acorns). **Coral:** oak mixed with pine or sweetgum. **Purple:** bottomland hardwoods with water, willow and cherrybark oak. Forest stands at 30 m, not single trees. Tap for the forest type. | LANDFIRE 2025 Existing Vegetation Type |
 
-Other controls: **Jump to** any spot, and **Show my location** for GPS.
+Other controls: **Jump to** any spot, and **Track my location** for live GPS.
+
+**Track my location** follows you with a blue dot and an accuracy circle until you tap **Stop tracking**. The first fix zooms to you; after that the map stays where you put it, and **Center on me** brings you back. While your position is fresh (up to 6 hours, saved in `hs-me`), the Hunt Score measures distance from you instead of from home, and the list re-ranks after you've moved about a tenth of a mile. Phones only share location over HTTPS or on localhost (see *Using it on your phone*).
 
 ### Right panel: Hunt Score
 
@@ -78,6 +80,15 @@ Options:
 - **This fall's acorn crop** (Poor to Bumper, default Average) scales the acorn part of the habitat score. Set it from what you see while scouting.
 - **Color the map by score** turns the score markers on or off.
 - **Weights for this game** has a slider per factor, saved separately for each game.
+- **Rank by** reorders the list (saved in `hs-sort`):
+  - **Hunt score**: best score first (the default).
+  - **Closest to me**: straight-line distance from your GPS position, or from home if location is off.
+  - **Easiest to reach**: the spot's "getting there" rating, then distance.
+  - **Quickest trip**: rough door-to-stand time: road miles at about 1.3× straight-line and 45 mph, plus 5, 15, 30, 50 or 75 minutes for access ratings 1–5.
+
+  Closed spots always sort last, and so do boat-only spots when **I have a boat** is off.
+
+**Getting there** ratings (1 = drive right up, 5 = open-water boat run or a long, rough hike) are my estimates from each area's terrain and access, with the reason shown in the spot's breakdown along with a Directions link. Change them with the `a` and `aWhy` fields in `DEER` and `DUCK`; your own spots have a **Getting there** setting in the add-spot form.
 
 ---
 
@@ -411,7 +422,7 @@ No rebuild or restart is needed. Rebuild only when `Dockerfile` or `nginx.conf` 
 docker compose up -d --build
 ```
 
-Your star ratings and weights are saved in the browser (`localStorage` keys `hs-w`, `hs-stars`, `hs-mode`, `hs-crop`, plus `hs-mig`, `hs-log` and `hs-custom`), along with an hour-long forecast cache (`hs-wxc`) and a permanent oak-share cache (`hs-oak`). Clear site data to reset them.
+Your star ratings and weights are saved in the browser (`localStorage` keys `hs-w`, `hs-stars`, `hs-mode`, `hs-crop`, `hs-sort`, `hs-me` (your last GPS position), plus `hs-mig`, `hs-log` and `hs-custom`), along with an hour-long forecast cache (`hs-wxc`) and a permanent oak-share cache (`hs-oak`). Clear site data to reset them.
 
 **Each season,** update the date ranges in `DEER` and `DUCK` and the timing windows in `factors()` from the new ADCNR WMA rule (220-2-.56), the waterfowl rule (220-2-.77) and the Wheeler NWR hunt permit.
 

@@ -103,6 +103,8 @@ dialog#logdlg::backdrop{background:rgba(0,0,0,.45)}
 <p class="note">The log is saved in this browser only. Use Export now and then to keep a backup file, and Import to load it on another device.</p>
 </details>
 <div class="note" id="wxstat">Loading forecast…</div>
+<label class="wt" style="grid-template-columns:auto 1fr;margin:4px 0 2px">Rank by<select id="sortby" aria-label="Rank spots by"><option value="score">Hunt score</option><option value="near">Closest to me</option><option value="easy">Easiest to reach</option><option value="trip">Quickest trip (drive + walk/boat)</option></select></label>
+<p class="note" id="sortnote" style="margin:0 0 4px"></p>
 <ol id="rank"></ol>
 <p class="note">Scores run 0–100. Weather comes from the Open-Meteo forecast for each spot: cold compared with normal, pressure change from yesterday morning, dawn/dusk wind and rain. Habitat and pressure ratings are my starting estimates. Change them by giving spots your own star rating. Season gates use the 2026–27 dates; "verify" means check before you go.</p>
 </div></div>
@@ -115,6 +117,7 @@ dialog#logdlg::backdrop{background:rgba(0,0,0,.45)}
 <label>Season rules<select id="sp-rules"></select></label>
 <label>Habitat (1–5)<select id="sp-h"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
 <label>Pressure (5 = fewest hunters)<select id="sp-p"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+<label class="full">Getting there<select id="sp-a"><option value="1">1: drive right up</option><option value="2">2: short, easy walk</option><option value="3" selected>3: moderate walk or wade</option><option value="4">4: long or steep walk, or a boat run</option><option value="5">5: hard: open-water boat run or a long, rough hike</option></select></label>
 <label class="full" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="sp-boat" style="width:20px;height:20px">Boat access only</label>
 <div class="acts"><button type="button" class="lbtn" id="sp-del" hidden style="margin-right:auto;color:#c62828;border-color:#c62828">Delete</button><button type="button" class="lbtn" id="sp-cancel">Cancel</button><button type="submit" class="btn" style="width:auto;margin:0">Save and score</button></div>
 </form>
@@ -168,7 +171,8 @@ dialog#logdlg::backdrop{background:rgba(0,0,0,.45)}
 <p class="note" id="duckinfo" hidden>Season runs Dec 5 – Jan 31, plus youth/veteran day Feb 6. 6 ducks a day, no more than 3 of them wood ducks. You need a federal duck stamp, a state duck stamp, HIP registration and nontoxic shot. <b>Red-shaded</b> areas are refuges closed to duck hunting, drawn from official boundaries. The wetlands layer shades forested and shrub swamp: flooded timber, buttonbush and beaver ponds. Where it overlaps public land is where to scout.</p>
 <h2>Jump to</h2>
 <select id="jump"></select>
-<button class="btn" id="gps">Show my location</button>
+<div style="display:flex;gap:6px"><button class="btn" id="gps" style="margin:0">Track my location</button><button class="lbtn" id="gpsc" hidden style="margin:0;white-space:nowrap">Center on me</button></div>
+<p class="note" id="gpsinfo" hidden></p>
 <div id="status"></div>
 <p class="note"><b>Green</b> is state land, <b>blue</b> federal (refuge, Army, TVA), <b>gray</b> other public. Tap any boundary to see owner and manager. Lot lines and owner names show up once you zoom in to about 1:10,000 (a few city blocks across).</p>
 <p class="note">Lot lines come from each county's tax-map server: Madison, Limestone, Jackson, Marshall, Morgan, Lauderdale, Lawrence and Cherokee. Colbert and DeKalb aren't included, so use their county viewers for those. Tax maps aren't surveys. Trust the posted signs and the official WMA map when they disagree with this map.</p>
@@ -203,10 +207,12 @@ const status=t=>document.getElementById("status").textContent=t||"";
 
 /* Public land from PAD-US (USGS) */
 const PAD_FIELDS=["OBJECTID","Unit_Nm","Loc_Nm","Mang_Name","Own_Type","Pub_Access","GIS_Acres"];
+// PAD-US times out (504) on esri-leaflet's default resultType=tile queries; plain queries return in seconds
+const PAD_REQ={resultType:"none"};
 const ACC={OA:"Open access",RA:"Restricted access",XA:"Closed",UK:"Unknown"};
 const pub=L.esri.featureLayer({
  url:"https://services.arcgis.com/v01gqwM5QqNysAAi/ArcGIS/rest/services/Fee_Manager/FeatureServer/0",
- where:"State_Nm='AL' OR State_Nm='TN'",fields:PAD_FIELDS,
+ where:"State_Nm='AL' OR State_Nm='TN'",fields:PAD_FIELDS,requestParams:PAD_REQ,
  simplifyFactor:.4,precision:6,minZoom:8,
  style:f=>{const o=f.properties.Own_Type,m=f.properties.Mang_Name;
   if(/redstone/i.test(f.properties.Unit_Nm||""))return {stroke:false,fill:false}; // drawn by the no-hunting layer below
@@ -226,7 +232,7 @@ const RS_POP=`<b>Redstone Arsenal - No Hunting</b>A restricted U.S. Army install
 const rsLabel=L.marker([34.645,-86.655],{interactive:false,keyboard:false,icon:L.divIcon({className:"",iconSize:[190,36],iconAnchor:[95,18],
  html:`<div style="width:190px;text-align:center;font:800 13px/1.15 system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #7f0000,0 0 6px #7f0000,0 1px 2px #000">Redstone Arsenal<br>No Hunting</div>`})}).addTo(map);
 const rs=L.esri.featureLayer({url:"https://services.arcgis.com/v01gqwM5QqNysAAi/ArcGIS/rest/services/Fee_Manager/FeatureServer/0",
- where:"Unit_Nm LIKE '%Redstone%'",fields:["OBJECTID","Unit_Nm"],pane:"nohunt",simplifyFactor:.3,precision:6,
+ where:"Unit_Nm LIKE '%Redstone%'",fields:["OBJECTID","Unit_Nm"],requestParams:PAD_REQ,pane:"nohunt",simplifyFactor:.3,precision:6,
  style:()=>({color:"#d50000",weight:3,opacity:1,fillColor:"#ff1744",fillOpacity:.38})}).addTo(map);
 rs.bindPopup(()=>RS_POP);
 rs.once("load",()=>{let best=null,a=0;rs.eachFeature(l=>{const b=l.getBounds(),ar=(b.getNorth()-b.getSouth())*(b.getEast()-b.getWest());if(ar>a){a=ar;best=l}});
@@ -393,14 +399,42 @@ jump.addEventListener("change",e=>{const v=e.target.value;if(!v||v[0]==="c")retu
   if(!document.getElementById("l-nwi").checked){document.getElementById("l-nwi").checked=true;nwi.addTo(map);sync()}
   map.setView([d[2],d[3]],13)}});
 
-let me;
-document.getElementById("gps").addEventListener("click",()=>{
+/* Live GPS: follows you while on, and the Hunt Score uses your position for distances */
+let me=null,meAcc=null,gpsWatch=null,gpsFirst=false,meLast=null;
+const gpsBtn=document.getElementById("gps"),gpsC=document.getElementById("gpsc"),gpsInfo=document.getElementById("gpsinfo");
+const ME_MAX_AGE=6*36e5; // a saved fix older than 6 hours isn't used for distances
+let ME=(()=>{let m=null;try{m=JSON.parse(localStorage.getItem("hs-me"))}catch(e){}return m&&Date.now()-m.t<ME_MAX_AGE&&Array.isArray(m.ll)?m:null})();
+const meIcon=L.divIcon({className:"",iconSize:[22,22],iconAnchor:[11,11],html:'<div style="width:22px;height:22px;border-radius:50%;background:#1e88e5;border:3px solid #fff;box-shadow:0 0 0 2px #1e88e5,0 1px 4px rgba(0,0,0,.5)"></div>'});
+function gpsFix(p){
+ const ll=[+p.coords.latitude.toFixed(6),+p.coords.longitude.toFixed(6)],acc=p.coords.accuracy;
+ if(!me){me=L.marker(ll,{icon:meIcon,zIndexOffset:1000,keyboard:false}).addTo(map);meAcc=L.circle(ll,{radius:acc,color:"#1e88e5",weight:1,fillColor:"#1e88e5",fillOpacity:.12,interactive:false}).addTo(map)}
+ else{me.setLatLng(ll);meAcc.setLatLng(ll).setRadius(acc)}
+ me.bindPopup(`<b>You are here</b>±${Math.round(acc*3.28).toLocaleString()} ft${p.coords.speed>1?` · moving ${Math.round(p.coords.speed*2.237)} mph`:""}`);
+ if(gpsFirst){gpsFirst=false;map.setView(ll,Math.max(map.getZoom(),14))}
+ ME={ll,acc,t:Date.now()};ls.set("hs-me",ME);
+ gpsInfo.hidden=false;gpsInfo.textContent=`Tracking: ±${Math.round(acc*3.28).toLocaleString()} ft. The Hunt Score now measures distance from you.`;status("");
+ // re-rank only after you've moved a tenth of a mile, so the list doesn't jump around
+ if(!meLast||miRaw(meLast,ll)>=.1){meLast=ll;renderSoon()}
+}
+function gpsStop(msg){
+ if(gpsWatch!=null)navigator.geolocation.clearWatch(gpsWatch);gpsWatch=null;
+ gpsBtn.textContent="Track my location";gpsC.hidden=true;
+ if(me){me.setOpacity(.45);meAcc&&map.removeLayer(meAcc);meAcc=null;me=null}
+ gpsInfo.hidden=!msg;gpsInfo.textContent=msg||"";
+}
+gpsBtn.addEventListener("click",()=>{
+ if(gpsWatch!=null)return gpsStop(ME?"Stopped tracking. Distances use your last position for up to 6 hours.":"");
  if(!navigator.geolocation)return status("This browser can't share your location.");
- status("Finding you…");
- navigator.geolocation.getCurrentPosition(p=>{status("");const ll=[p.coords.latitude,p.coords.longitude];
-  me&&map.removeLayer(me);me=L.circleMarker(ll,{radius:9,color:"#fff",weight:3,fillColor:"#1e88e5",fillOpacity:1}).addTo(map).bindPopup(`You are here (±${Math.round(p.coords.accuracy*3.28)} ft)`);map.setView(ll,16)},
-  ()=>status("Location blocked. Allow location for this page in your browser settings."),{enableHighAccuracy:true,timeout:15000});
+ if(!window.isSecureContext)status("Phones only share location over HTTPS or on localhost. See the README.");else status("Finding you…");
+ // clear a faded marker left from an earlier session
+ map.eachLayer(l=>{if(l.options&&l.options.icon===meIcon)map.removeLayer(l)});
+ gpsFirst=true;gpsBtn.textContent="Stop tracking";gpsC.hidden=false;
+ gpsWatch=navigator.geolocation.watchPosition(gpsFix,e=>{
+  if(e.code===1)return gpsStop("Location blocked. Allow location for this page in your browser settings.");
+  status(e.code===3?"Still looking for a GPS signal…":"Can't get your location right now. Still trying…")},
+  {enableHighAccuracy:true,timeout:20000,maximumAge:5000});
 });
+gpsC.addEventListener("click",()=>{if(ME)map.setView(ME.ll,Math.max(map.getZoom(),15))});
 
 
 
@@ -569,7 +603,7 @@ official.bindPopup(l=>{const p=l.feature.properties,ref=/refuge/i.test(p.Name);
 document.getElementById("l-off").addEventListener("change",e=>e.target.checked?official.addTo(map):map.removeLayer(official));
 // Wheeler NWR: closed to all waterfowl hunting (official refuge parcels, PAD-US)
 const wheelerClosed=L.esri.featureLayer({url:"https://services.arcgis.com/v01gqwM5QqNysAAi/ArcGIS/rest/services/Fee_Manager/FeatureServer/0",
- where:"Unit_Nm='Wheeler National Wildlife Refuge'",fields:["OBJECTID"],simplifyFactor:.3,precision:6,
+ where:"Unit_Nm='Wheeler National Wildlife Refuge'",fields:["OBJECTID"],requestParams:PAD_REQ,simplifyFactor:.3,precision:6,
  style:()=>({color:"#d32f2f",weight:2,dashArray:"6 4",fillColor:"#ef5350",fillOpacity:.22})})
  .bindPopup(()=>"<b>Wheeler National Wildlife Refuge</b>No waterfowl hunting anywhere on the refuge. A 335-acre waterfowl sanctuary is also closed to all entry Nov 15 – Feb 28.");
 // Place markers for spots without an official access point inside their official boundary
@@ -585,30 +619,39 @@ setTimeout(()=>{const snapWMA=[...DEER,...DUCK].filter(x=>x.wma);if(snapWMA.leng
 
 /* ================= HUNT SCORE ================= */
 const HOME=[34.730,-86.586];
+// Where distances are measured from: your GPS position if it's fresh, otherwise home in Huntsville
+const origin=()=>ME&&Date.now()-ME.t<ME_MAX_AGE?ME.ll:HOME;
+const ACC_LBL=["","drive right up","short, easy walk","moderate walk or wade","long or steep walk, or a boat run","hard: open water or a long, rough hike"];
+const ACC_MIN=[0,5,15,30,50,75]; // rough minutes from the truck to where you hunt
+const accOf=s=>s.a||(s.boat?4:3);
+// Rough door-to-stand time: road miles run about 1.3× straight-line at about 45 mph, plus the walk or boat run
+const tripMin=s=>Math.round(s.miX*1.3/45*60+ACC_MIN[accOf(s)]);
+const fmtMin=m=>m<60?`${m} min`:`${Math.floor(m/60)} h${m%60?` ${m%60} min`:""}`;
+const fmtMi=x=>x<10?x.toFixed(1):String(Math.round(x));
 const ordMD=(m,d)=>(m<6?m+12:m)*100+d;
 const parseR=r=>{const [a,b]=r.split("-");const [m1,d1]=a.split("/").map(Number),[m2,d2]=(b||a).split("/").map(Number);return [ordMD(m1,d1),ordMD(m2,d2)]};
 const inAny=(rs,o)=>rs.some(r=>{const [a,b]=parseR(r);return o>=a&&o<=b});
 const BOW=["10/15-2/10"];
 const DEER=[
- {n:"Wheeler NWR",ll:[34.5480,-86.9505],h:4,p:2,bow:BOW,gun:["1/4-1/16"],noSun:true,note:"Carry the refuge permit. Gun means flintlock only, bucks only. Take stands out daily."},
- {n:"Skyline WMA",ll:[34.8641,-86.1019],h:4,p:3,bow:BOW,gun:["12/10-12/13","12/17-12/20","12/24-12/27","12/31-1/3","1/7-1/10","1/21-1/24"],note:"Gun days are bucks only, 3 points on one side."},
- {n:"Coon Gulf Tract",ll:[34.7642,-85.8289],h:3,p:3,bow:BOW,gun:["1/14-1/17","1/28-1/31"],note:"Gun days are either sex."},
- {n:"Crow Creek / Mud Creek (deer)",ll:[34.8389,-85.8320],h:3,p:3,bow:["1/2-1/10"],gun:[],note:"Archery only Jan 2–10. Check in at Wannville."},
- {n:"Little River WMA",ll:[34.4133,-85.6131],wma:"Little River Wildlife Management Area",h:3,p:3,bow:BOW,gun:["12/10-12/13","12/14-12/18","12/24-12/27","1/7-1/10"],note:"Dec 14–18 is primitive weapons only, 1 deer a day, buck restrictions apply. Other gun days are bucks only, 3 points on one side. No duck hunting on gun or primitive days."},
- {n:"Lauderdale WMA",ll:[34.9155,-88.0586],h:3,p:3,bow:BOW,gun:["12/10-12/13","12/17-12/20","12/24-12/27","12/31-1/3","1/7-1/10"],note:"Dec 17–20 and Jan 7–10 are Zone B only. Dec 31–Jan 3 is Zone A only. Check the map permit."},
- {n:"Freedom Hills WMA",ll:[34.6350,-87.9977],h:4,p:3,bow:BOW,gun:["12/10-12/13","12/24-12/27","1/7-1/10","1/14-1/17","1/21-1/24","1/28-1/31","2/4-2/7"],note:"Jan 7–10 and 28–31 are Zone A. Jan 14–17 and Feb 4–7 are Zone B. Check stations mandatory Fri/Sat."},
- {n:"Riverton CHA",ll:[34.8536,-88.0829],h:3,p:2,bow:BOW,gun:["12/12-12/20","1/9-1/17","1/23-1/31"],wedSat:true,note:"Also open for gun every Wed and Sat of gun season."},
- {n:"Black Warrior WMA",ll:[34.3323,-87.3529],h:4,p:4,bow:["10/15-1/27"],gun:["12/10-12/13","12/17-12/20"],note:"Gun is bucks only, 4 points on one side. Dec 10–13 is Zone A, Dec 17–20 Zone B."},
+ {n:"Wheeler NWR",a:2,aWhy:"Refuge roads with short walks in. Stands must come out every day.",ll:[34.5480,-86.9505],h:4,p:2,bow:BOW,gun:["1/4-1/16"],noSun:true,note:"Carry the refuge permit. Gun means flintlock only, bucks only. Take stands out daily."},
+ {n:"Skyline WMA",a:3,aWhy:"Gravel roads across the plateau; steep bluffs drop into the hollows.",ll:[34.8641,-86.1019],h:4,p:3,bow:BOW,gun:["12/10-12/13","12/17-12/20","12/24-12/27","12/31-1/3","1/7-1/10","1/21-1/24"],note:"Gun days are bucks only, 3 points on one side."},
+ {n:"Coon Gulf Tract",a:4,aWhy:"Walk-in only into steep gulf terrain.",ll:[34.7642,-85.8289],h:3,p:3,bow:BOW,gun:["1/14-1/17","1/28-1/31"],note:"Gun days are either sex."},
+ {n:"Crow Creek / Mud Creek (deer)",a:2,aWhy:"Flat bottomland close to roads and the Wannville check station.",ll:[34.8389,-85.8320],h:3,p:3,bow:["1/2-1/10"],gun:[],note:"Archery only Jan 2–10. Check in at Wannville."},
+ {n:"Little River WMA",a:4,aWhy:"Rugged Lookout Mountain plateau and canyon country with few roads.",ll:[34.4133,-85.6131],wma:"Little River Wildlife Management Area",h:3,p:3,bow:BOW,gun:["12/10-12/13","12/14-12/18","12/24-12/27","1/7-1/10"],note:"Dec 14–18 is primitive weapons only, 1 deer a day, buck restrictions apply. Other gun days are bucks only, 3 points on one side. No duck hunting on gun or primitive days."},
+ {n:"Lauderdale WMA",a:3,aWhy:"Rolling hills with gravel roads.",ll:[34.9155,-88.0586],h:3,p:3,bow:BOW,gun:["12/10-12/13","12/17-12/20","12/24-12/27","12/31-1/3","1/7-1/10"],note:"Dec 17–20 and Jan 7–10 are Zone B only. Dec 31–Jan 3 is Zone A only. Check the map permit."},
+ {n:"Freedom Hills WMA",a:3,aWhy:"Steep hollows off gravel roads.",ll:[34.6350,-87.9977],h:4,p:3,bow:BOW,gun:["12/10-12/13","12/24-12/27","1/7-1/10","1/14-1/17","1/21-1/24","1/28-1/31","2/4-2/7"],note:"Jan 7–10 and 28–31 are Zone A. Jan 14–17 and Feb 4–7 are Zone B. Check stations mandatory Fri/Sat."},
+ {n:"Riverton CHA",a:2,aWhy:"Small area with road access.",ll:[34.8536,-88.0829],h:3,p:2,bow:BOW,gun:["12/12-12/20","1/9-1/17","1/23-1/31"],wedSat:true,note:"Also open for gun every Wed and Sat of gun season."},
+ {n:"Black Warrior WMA",a:4,aWhy:"Big, steep national forest country; long walks to get away from roads.",ll:[34.3323,-87.3529],h:4,p:4,bow:["10/15-1/27"],gun:["12/10-12/13","12/17-12/20"],note:"Gun is bucks only, 4 points on one side. Dec 10–13 is Zone A, Dec 17–20 Zone B."},
 ];
 const DUCK=[
- {n:"Mud Creek WMA",ll:[34.7547,-85.9006],h:5,p:2,dwu:true,gtr:true,note:"Green Tree Reservoir is flooded oak timber. 25-shell limit, no launching before 3 AM. Airboats and go-devil motors banned west of Hwy 72 until early February."},
- {n:"Raccoon Creek WMA",ll:[34.7519,-85.8364],h:4,p:3,dwu:true,note:"Air-cooled motors banned in the dewatering unit north of Hwy 117."},
- {n:"Seven Mile Island WMA",ll:[34.7473,-87.7459],h:4,p:4,boat:true,note:"Boat-access islands. Key Cave NWR section closed."},
- {n:"Crow Creek WMA",ll:[34.8400,-85.8317],h:3,p:3,note:"Open daily. Stay off Crow Creek Refuge."},
- {n:"Swan Creek WMA",ll:[34.6547,-86.9811],h:4,p:2,quota:true,note:"Dewatering unit by drawing (weekday drawing Tue 4 AM). Rest of the WMA open daily."},
- {n:"Mallard-Fox Creek WMA",ll:[34.6711,-87.1220],wma:"Mallard-Fox Creek Wildlife Management Area",h:3,p:3,boat:true,note:"Creek mouths and wooded backwaters by boat."},
- {n:"TVA: Guntersville from B.B. Comer Bridge ramp",ll:[34.6328,-85.9719],h:3,p:4,boat:true,note:"State rules apply unless posted. Avoid North Sauty Refuge."},
- {n:"TVA: Guntersville from Town Creek ramp",ll:[34.4070,-86.1807],h:3,p:4,boat:true,note:"Woodies trade between beaver ponds up the creeks and the lake at dawn."}
+ {n:"Mud Creek WMA",a:3,aWhy:"Ramp and road access, but the best timber means wading or paddling in the dark.",ll:[34.7547,-85.9006],h:5,p:2,dwu:true,gtr:true,note:"Green Tree Reservoir is flooded oak timber. 25-shell limit, no launching before 3 AM. Airboats and go-devil motors banned west of Hwy 72 until early February."},
+ {n:"Raccoon Creek WMA",a:3,aWhy:"Ramp plus walk-in units; expect wading.",ll:[34.7519,-85.8364],h:4,p:3,dwu:true,note:"Air-cooled motors banned in the dewatering unit north of Hwy 117."},
+ {n:"Seven Mile Island WMA",a:5,aWhy:"Boat only, across open Tennessee River water that gets rough in wind.",ll:[34.7473,-87.7459],h:4,p:4,boat:true,note:"Boat-access islands. Key Cave NWR section closed."},
+ {n:"Crow Creek WMA",a:2,aWhy:"Ramp and roadside access.",ll:[34.8400,-85.8317],h:3,p:3,note:"Open daily. Stay off Crow Creek Refuge."},
+ {n:"Swan Creek WMA",a:2,aWhy:"Drive-up levees and walk-in units.",ll:[34.6547,-86.9811],h:4,p:2,quota:true,note:"Dewatering unit by drawing (weekday drawing Tue 4 AM). Rest of the WMA open daily."},
+ {n:"Mallard-Fox Creek WMA",a:4,aWhy:"Boat run up the creek mouths off the river.",ll:[34.6711,-87.1220],wma:"Mallard-Fox Creek Wildlife Management Area",h:3,p:3,boat:true,note:"Creek mouths and wooded backwaters by boat."},
+ {n:"TVA: Guntersville from B.B. Comer Bridge ramp",a:4,aWhy:"Boat run across open lake to the creek arms.",ll:[34.6328,-85.9719],h:3,p:4,boat:true,note:"State rules apply unless posted. Avoid North Sauty Refuge."},
+ {n:"TVA: Guntersville from Town Creek ramp",a:4,aWhy:"Boat run up creek arms with stumps off the channel.",ll:[34.4070,-86.1807],h:3,p:4,boat:true,note:"Woodies trade between beaver ponds up the creeks and the lake at dawn."}
 ];
 const FACT=[["weather","Weather"],["timing","Timing"],["pressure","Pressure"],["habitat","Habitat"],["distance","Distance"],["mine","My rating"]];
 const DEFW={gun:{weather:30,timing:20,pressure:20,habitat:15,distance:10,mine:5},bow:{weather:30,timing:20,pressure:20,habitat:15,distance:10,mine:5},duck:{weather:30,timing:20,pressure:20,habitat:15,distance:5,mine:10}};
@@ -720,7 +763,7 @@ function factors(s,kind,d){
  f.pressure=ob&&!(s.boat&&!boatOK)?clamp(est*(1-ob.k)+ob.v*ob.k):est;
  f.habitat=20+(s.h-1)*20;
  const ac=acornScore(s,d,kind);if(ac){f.acorn=ac;f.habitat=clamp(kind==="duck"?.7*f.habitat+.3*ac.score:.5*f.habitat+.5*ac.score)}
- s.mi=s.mi||mi(HOME,s.ll);
+ s.miX=miRaw(origin(),s.ll);s.mi=Math.round(s.miX);
  f.distance=s.mi<=25?100:s.mi>=150?15:clamp(100-(s.mi-25)*.68);
  f.mine=(STARS[s.n]??3)*20;
  return {f,x,ob,est};
@@ -907,6 +950,7 @@ function obsPressure(name,kind,busy){
  const seenL=all.filter(l=>l.seen!==""&&l.seen!=null);
  return {n,v,k:n/(n+2),matched:!!same.length,seen:seenL.length?Math.round(seenL.reduce((a,l)=>a+(+l.seen),0)/seenL.length*10)/10:null};
 }
+function miRaw(a,b){const R=3958.8,r=Math.PI/180,dl=(b[0]-a[0])*r,dn=(b[1]-a[1])*r,q=Math.sin(dl/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(q))}
 function mi(a,b){const R=3958.8,r=Math.PI/180,dl=(b[0]-a[0])*r,dn=(b[1]-a[1])*r,q=Math.sin(dl/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dn/2)**2;return Math.round(2*R*Math.asin(Math.sqrt(q)))}
 function scoreSpot(s,kind,d){
  const g=gate(s,kind,d),{f,x,ob,est}=factors(s,kind,d),w=W[kind];
@@ -983,13 +1027,20 @@ function render(){
  const kind=mode,d=DAYS[day],list=(kind==="duck"?DUCK:DEER).map(s=>scoreSpot(s,kind,d)).sort((a,b)=>(b.t??-1)-(a.t??-1));
  document.getElementById("wxstat").textContent=wxErr?"Couldn't load the forecast, so weather counts as neutral (50). Check your connection.":WX?`Forecast loaded for ${d.toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric"})}.`:"Loading forecast…";
  renderVs();renderSol(list);
- document.getElementById("rank").innerHTML=list.map(r=>{const k=r.s.n;
-  return `<li><button class="ri" data-n="${esc(k)}"><span class="sc ${r.t==null?"x":""}" style="background:${col(r.t)}">${r.t==null?"Closed":r.t}</span><span class="nm">${esc(k)}<small>${esc(r.g.why||wxLine(r.x))}${r.s.boat?" · boat":""} · ${r.s.mi} mi${r.t!=null?` · best: ${amPm(r.s,kind,d).pick.toLowerCase()}`:""}</small></span></button>
+ const boatOK=document.getElementById("hasboat").checked,cant=s=>!!(s.boat&&!boatOK),sb=sortSel.value;
+ // Open spots first, then by the chosen order; spots you can't reach without a boat go last
+ const shown=sb==="score"?list:[...list].sort((a,b)=>(a.t==null)-(b.t==null)||cant(a.s)-cant(b.s)||
+  (sb==="near"?a.s.miX-b.s.miX:sb==="easy"?accOf(a.s)-accOf(b.s)||a.s.miX-b.s.miX:tripMin(a.s)-tripMin(b.s)));
+ const fromMe=origin()!==HOME;
+ document.getElementById("sortnote").textContent=`Distances are straight-line from ${fromMe?"your location":"home in Huntsville"}${fromMe?"":" (tap Track my location to use yours)"}. Difficulty and trip times are my estimates.`;
+ document.getElementById("rank").innerHTML=shown.map(r=>{const k=r.s.n;
+  return `<li><button class="ri" data-n="${esc(k)}"><span class="sc ${r.t==null?"x":""}" style="background:${col(r.t)}">${r.t==null?"Closed":r.t}</span><span class="nm">${esc(k)}<small>${esc(r.g.why||wxLine(r.x))}${r.s.boat?" · boat":""} · ${fmtMi(r.s.miX)} mi · access ${accOf(r.s)}/5 · ~${fmtMin(tripMin(r.s))}${cant(r.s)?" · needs a boat":""}${r.t!=null?` · best: ${amPm(r.s,kind,d).pick.toLowerCase()}`:""}</small></span></button>
   <div class="bd" ${open===k?"":"hidden"}>${FACT.map(([f,l])=>`<div class="bar">${f==="timing"&&kind==="duck"?"Migration":l}<i><b style="width:${r.f[f]}%"></b></i>${r.f[f]}</div>`).join("")}
   <div class="tip">${esc(wxLine(r.x))}<br>${esc(tipFor(kind,r.x))}</div>
   ${timeBox(r.s,kind,d)}
   <p class="note" style="margin-top:6px">${r.ob?`Pressure ${r.f.pressure}: from your ${r.ob.n} log${r.ob.n>1?"s":""} (average ${r.ob.v}${r.ob.matched?"":", other day types"}), blended ${Math.round(r.ob.k*100)}% with my estimate of ${r.est}.${r.ob.seen!=null?` You've averaged ${r.ob.seen} ${kind==="duck"?"ducks":"deer"} seen per trip here.`:""}`:`No logs yet, so pressure is my estimate (${r.est}).`}</p>
   ${r.f.acorn?`<p class="note" style="margin-top:6px">${esc(acornLine(r.f.acorn))}</p>`:!r.s.oak?`<p class="note" style="margin-top:6px">Acorns: waiting for the oak forest map for this spot. Until it loads, habitat is my rating alone.</p>`:""}
+  <p class="note" style="margin-top:6px">Getting there: ${accOf(r.s)}/5, ${ACC_LBL[accOf(r.s)]}.${r.s.aWhy?" "+esc(r.s.aWhy):""} About ${fmtMi(r.s.miX)} mi straight-line from ${fromMe?"you":"home"}, so roughly ${fmtMin(tripMin(r.s))} door to ${r.s.boat?"blind":"stand"}. <a href="https://www.google.com/maps/dir/?api=1&destination=${r.s.ll[0]},${r.s.ll[1]}" target="_blank" rel="noopener">Directions</a></p>
   <button class="lbtn" data-log="${esc(k)}">+ Log a hunt here</button>
   <p class="note" style="margin-top:6px">${esc(r.s.note)}</p>
   <label class="wt">My rating<select data-star="${esc(k)}">${[0,1,2,3,4,5].map(v=>`<option ${(STARS[k]??3)===v?"selected":""}>${v}</option>`).join("")}</select><span>★</span></label></div></li>`}).join("");
@@ -1003,6 +1054,8 @@ function render(){
 document.getElementById("days").addEventListener("click",e=>{const b=e.target.closest("button");if(b){day=+b.dataset.i;renderDays();render()}});
 modeSel.addEventListener("change",e=>{mode=e.target.value;ls.set("hs-mode",mode);renderW();render()});
 ["hasboat","colormap"].forEach(id=>document.getElementById(id).addEventListener("change",render));
+const sortSel=document.getElementById("sortby");sortSel.value=ls.get("hs-sort","score");if(!sortSel.value)sortSel.value="score";
+sortSel.addEventListener("change",()=>{ls.set("hs-sort",sortSel.value);render()});
 document.getElementById("wts").addEventListener("input",e=>{const k=e.target.dataset.k;if(!k)return;W[mode][k]=+e.target.value;e.target.nextElementSibling.textContent=e.target.value;renderSoon()});
 document.getElementById("wts").addEventListener("change",()=>ls.set("hs-w",W));
 document.getElementById("wreset").addEventListener("click",()=>{W[mode]={...DEFW[mode]};ls.set("hs-w",W);renderW();render()});
@@ -1019,7 +1072,7 @@ const spDlg=document.getElementById("spotdlg");let spDraft=null,adding=false;
 const near=(ll,arr)=>arr.filter(x=>!x.custom).map(x=>({x,m:mPer(ll,x.ll)})).sort((a,b)=>a.m-b.m)[0];
 function buildSpot(c){
  const out=[];const src=k=>c.rules==="state"?null:(k==="duck"?DUCK:DEER).find(x=>x.n===c.rules)||near(c.ll,k==="duck"?DUCK:DEER)?.x;
- const base={n:c.name,ll:c.ll,h:+c.h,p:+c.p,boat:!!c.boat,custom:true,cid:c.id,note:"Your spot."};
+ const base={n:c.name,ll:c.ll,h:+c.h,p:+c.p,a:+c.a||(c.boat?4:3),boat:!!c.boat,custom:true,cid:c.id,note:"Your spot."};
  if(c.game!=="duck"){const s=src("deer");out.push(["deer",{...base,bow:s?s.bow:BOW,gun:s?s.gun:["11/21-2/10"],pub:s?!!s.pub:true,noSun:s?.noSun,wedSat:s?.wedSat,gunWhy:s?s.gunWhy:undefined,note:`Your spot. Season rules: ${s?s.n:"state seasons"}.`}])}
  if(c.game!=="deer"){const s=src("duck");out.push(["duck",{...base,dwu:false,quota:false,note:`Your spot. Season rules: ${s?s.n+" (statewide duck dates)":"statewide duck season"}.`}])}
  return out;
@@ -1058,7 +1111,7 @@ function openSpot(ll,existing){
  spDraft={...c};
  document.getElementById("spothead").textContent=existing?"Edit spot":"Add a spot";
  document.getElementById("sp-name").value=c.name;document.getElementById("sp-game").value=c.game;
- document.getElementById("sp-h").value=c.h;document.getElementById("sp-p").value=c.p;document.getElementById("sp-boat").checked=!!c.boat;
+ document.getElementById("sp-h").value=c.h;document.getElementById("sp-p").value=c.p;document.getElementById("sp-boat").checked=!!c.boat;document.getElementById("sp-a").value=String(c.a||(c.boat?4:3));
  const nd=near(c.ll,DEER),nw=near(c.ll,DUCK);
  const opts=[["","Nearest area"+(nd?`: ${nd.x.n} (${(nd.m/1609).toFixed(1)} mi)`:"")],["state","State seasons (TVA or other public land)"],...DEER.filter(x=>!x.custom).map(x=>[x.n,x.n])];
  const rs=document.getElementById("sp-rules");rs.innerHTML=opts.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join("");rs.value=c.rules||"";
@@ -1069,7 +1122,7 @@ function openSpot(ll,existing){
 const closeSp=()=>{spDlg.close?spDlg.close():spDlg.removeAttribute("open")};
 document.getElementById("spotform").addEventListener("submit",e=>{e.preventDefault();if(!spDraft)return;
  const v=id=>document.getElementById(id);
- Object.assign(spDraft,{name:v("sp-name").value.trim().slice(0,40)||"My spot",game:v("sp-game").value,h:+v("sp-h").value,p:+v("sp-p").value,boat:v("sp-boat").checked,rules:v("sp-rules").value});
+ Object.assign(spDraft,{name:v("sp-name").value.trim().slice(0,40)||"My spot",game:v("sp-game").value,h:+v("sp-h").value,p:+v("sp-p").value,a:+v("sp-a").value,boat:v("sp-boat").checked,rules:v("sp-rules").value});
  const i=CUSTOM.findIndex(c=>c.id===spDraft.id);if(i>=0)CUSTOM[i]=spDraft;else CUSTOM.push(spDraft);
  save();applyCustom();closeSp();
  if(spDraft.game==="duck"&&mode!=="duck"){mode="duck";modeSel.value="duck";renderW()}else if(spDraft.game==="deer"&&mode==="duck"){mode="gun";modeSel.value="gun";renderW()}
